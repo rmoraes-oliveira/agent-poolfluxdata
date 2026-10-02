@@ -17,17 +17,13 @@ argumentos certos.
 
 ## O que ele testa
 
-- `casos_teste.py`: ~15 mensagens de técnico (diretas, informais,
-  abreviadas, e alguns casos ambíguos de propósito — ex: "amanhã vou na
-  piscina do João" precisa virar `agendar_visita`, não
-  `registrar_visita`).
-- `tools_spy.py`: mesma assinatura/docstring das 12 tools reais de
-  `worker/agent.py`, mas sem banco — só registram a chamada (tool +
-  argumentos) para comparação. Mantidas manualmente em paralelo às
-  reais; se uma tool mudar de assinatura em produção, atualize aqui
-  também.
-- O `SYSTEM_PROMPT` é **importado direto** de `worker/agent.py` (não
-  duplicado) — garante que o teste sempre reflete o prompt real.
+- `casos_teste.py`: 22 mensagens de técnico, incluindo casos ambíguos. Por exemplo, "amanhã vou na piscina do João" deve chamar `schedule_visit`, não `register_visit`.
+- `tools_spy_current.py`: as 25 ferramentas atuais de `worker/agent.py`, com nomes, argumentos visíveis ao modelo e descrições alinhados às reais. `RunContext` é injetado pelo Agno e não faz parte do schema visível. As spies registram chamadas e retornam fixtures, sem acessar banco ou serviços externos.
+- O `SYSTEM_PROMPT` é importado diretamente de `worker/agent.py` para refletir o prompt de produção.
+- Cada caso declara `lookup_esperado` quando depende de dados de cliente, piscina ou visita. O runner exige que esse lookup ocorra antes da ação final, no mesmo turno.
+- Para a cobrança sem confirmação, o runner permite buscas read-only, mas proíbe `charge_client` e `send_payment_link_to_client`. Também exige que a resposta pergunte explicitamente se deve gerar a cobrança e mencione João e R$ 150.
+- O runner aplica o mesmo roteador de ferramentas do worker e valida, antes de chamar qualquer modelo, que a ferramenta final, o lookup obrigatório e as ferramentas proibidas ainda estejam no grupo selecionado.
+- O worker emite uma linha `agent_usage` com contagens de tokens, tokens de cache, custo informado pelo provedor, duração e grupo escolhido; nenhum texto de mensagem é incluído.
 
 ## Rodando
 
@@ -78,14 +74,12 @@ na detecção automática.
 
 ## Lendo o resultado
 
-Para cada caso, um dos três símbolos:
-- ✅ tool certa **e** argumentos-chave certos
-- 🟡 tool certa, mas algum argumento saiu errado/faltando
-- ❌ tool errada (ou nenhuma tool foi chamada)
+Para cada caso, o resultado considera a ferramenta final, o lookup obrigatório, os argumentos-chave e, quando definido, o conteúdo da resposta.
+- ✅ todas as verificações do caso passaram
+- 🟡 ferramenta final correta, mas lookup, argumentos ou resposta falharam
+- ❌ ferramenta final incorreta, nenhuma ferramenta chamada ou ação proibida
 
-O resumo final mostra, por modelo, `X/15` acertos de tool e `X/15`
-acertos completos (tool + args) — essa segunda coluna é a que importa
-mais para decidir uma troca.
+O resumo final mostra, por modelo, `X/22` acertos da ferramenta esperada e `X/22` casos completos (ferramenta + lookup + argumentos + resposta).
 
 ## Depois de rodar
 
