@@ -1,0 +1,247 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: poolflux
+      POSTGRES_PASSWORD: poolflux
+      POSTGRES_DB: poolfluxdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U poolflux"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: poolflux
+      RABBITMQ_DEFAULT_PASS: poolflux
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Storage S3-compatible (Garage — garagehq.deuxfleurs.fr). Era MinIO
+  # até a MinIO descontinuar suas imagens Docker públicas (set/2026,
+  # "pull access denied" tanto no Docker Hub quanto no quay.io — mudança
+  # de modelo de negócio deles, não algo temporário). Garage é o
+  # substituto mais leve entre as alternativas avaliadas (Garage,
+  # SeaweedFS, mirror de comunidade) e roda em modo single-node aqui —
+  # adequado para dev, não é uma config de alta disponibilidade.
+  garage:
+    image: dxflrs/garage:v2.3.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    restart: unless-stopped
+    environment:
+      # --default-bucket cria a access key, o bucket e a permissão de
+      # leitura/escrita automaticamente no primeiro start, com valores
+      # determinísticos (não gerados aleatoriamente) — sem precisar de
+      # um passo manual de init (`garage bucket create` etc). Rodar de
+      # novo com esses mesmos valores é idempotente (não recria).
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY:-GKdevaccesskey0000000}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_KEY:-devsecretkeydevsecretkeydevsecretkey0000}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-poolfluxdata-media}
+    ports:
+      - "9000:3900"   # API S3-compatible (mantido na mesma porta externa que o MinIO usava)
+      - "9003:3903"   # admin API
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "-c", "/etc/garage.toml", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  waha:
+    image: devlikeapro/waha:latest
+    # A imagem só publica build linux/amd64 (sem arm64) — em Mac Apple
+    # Silicon (M1-M4), força emulação via Rosetta/QEMU no Docker Desktop.
+    # Avaliado trocar para Evolution API (tem build arm64 nativo), mas
+    # decidido manter WAHA: a alternativa exige ativação contra um
+    # servidor de licenciamento externo deles a partir da v2.4.0, uma
+    # dependência nova que não existe hoje — não vale a troca só para
+    # resolver um problema de ambiente de dev. Emulação é mais lenta,
+    # mas funcional; certifique-se que "Use Rosetta for x86/amd64
+    # emulation" está habilitado em Docker Desktop > Settings > General.
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      WHATSAPP_HOOK_URL: http://webhook:8000/webhook/waha
+      # "message" (só terceiros) exclui por design mensagens com fromMe:true
+      # — confirmado na doc oficial do WAHA. Em produção isso nunca
+      # importa (o técnico não é o mesmo número do bot), mas em dev/teste
+      # local com um único número real, usar "message" sozinho faz toda
+      # mensagem enviada pelo próprio WhatsApp conectado sumir sem gerar
+      # webhook algum. "message.any" inclui fromMe:true também — o filtro
+      # correspondente está em webhook/main.py (_is_relevant_message).
+      WHATSAPP_HOOK_EVENTS: "message.any,message.ack,session.status"
+      # webhook/main.py exige o header X-Webhook-Secret em toda chamada
+      # (ver _verify_secret) — sem isso configurado aqui, o WAHA manda o
+      # webhook sem esse header e toda notificação volta 401, silenciosamente
+      # (o WAHA só loga um WARN e desiste após 15 tentativas). Formato:
+      # "Header:Value;Header2:Value2" (sem espaços ao redor de ":").
+      WHATSAPP_HOOK_CUSTOM_HEADERS: "X-Webhook-Secret:${WAHA_WEBHOOK_SECRET:-dev-local-secret}"
+      # WAHA_API_KEY valida a chave contra um hash (aceita também
+      # "sha512:<hex>" para não guardar a chave em texto puro); sem esse
+      # prefixo, o dashboard web (que manda a chave em texto puro nas
+      # próprias chamadas) pode falhar a comparação e mostrar "WAHA is
+      # not connected" mesmo com curl -H "X-Api-Key: ..." funcionando
+      # via API REST direta. WAHA_API_KEY_PLAIN existe exatamente para
+      # esse caso: aceita a chave em texto puro, cobrindo o dashboard.
+      # Mantenha as duas com o MESMO valor de WAHA_API_KEY.
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY:-dev-local-key}
+      WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USERNAME:-admin}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-dev-local-dashboard}
+      WHATSAPP_SWAGGER_USERNAME: ${WAHA_DASHBOARD_USERNAME:-admin}
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-dev-local-dashboard}
+    volumes:
+      - waha_sessions:/app/.sessions
+
+  webhook:
+    build: ./webhook
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      RABBITMQ_URL: amqp://poolflux:poolflux@rabbitmq:5672/
+      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:-dev-local-secret}
+      # Trava de teste manual: com isso setado, ignora qualquer mensagem
+      # que não seja desse número (formato WAHA, ex: "5511999998888@c.us")
+      # — nem entra na fila. Deixe vazio para voltar ao comportamento
+      # normal (qualquer número pode iniciar onboarding). Só para dev/teste.
+      TEST_MODE_ALLOWED_WHATSAPP_ID: ${TEST_MODE_ALLOWED_WHATSAPP_ID:-}
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: ./worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+    environment:
+      RABBITMQ_URL: amqp://poolflux:poolflux@rabbitmq:5672/
+      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      REDIS_URL: redis://redis:6379/0
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # Transcrição de áudio (Whisper) via Groq, não OpenAI — bem mais
+      # barato para esse uso específico. O chat/agente continua na OpenAI.
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      ONBOARDING_URL: ${ONBOARDING_URL:-http://localhost:3001/assinar}
+      # Alertas operacionais (hoje: mensagem caída na DLQ). Slack é o
+      # canal preferido; WhatsApp é fallback/adicional. Ambos opcionais —
+      # sem nenhum, o alerta só vai para o log do worker.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      ALERT_WHATSAPP_ID: ${ALERT_WHATSAPP_ID:-}
+      # URL interna (rede Docker) para o worker chamar rotas do onboarding,
+      # como gerar o link do Stripe Customer Portal via tool do agente.
+      ONBOARDING_INTERNAL_URL: http://onboarding:3001
+      # Porta 3900 é a porta INTERNA do container Garage (a API S3) — não
+      # confundir com 9000, que é só o mapeamento externo/host no compose.
+      S3_ENDPOINT_URL: http://garage:3900
+      # Em dev, o WAHA está na mesma rede Docker e alcança "garage:3900"
+      # normalmente, então isso pode ficar sem valor (usa o default =
+      # S3_ENDPOINT_URL). Em produção, se o storage tiver endpoint interno
+      # diferente do domínio público, aponte aqui para o domínio público.
+      S3_PRESIGN_ENDPOINT_URL: ${S3_PRESIGN_ENDPOINT_URL:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-GKdevaccesskey0000000}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-devsecretkeydevsecretkeydevsecretkey0000}
+      S3_BUCKET: ${S3_BUCKET:-poolfluxdata-media}
+      # Precisa bater com s3_region no garage.toml, senão toda chamada S3
+      # falha com AuthorizationHeaderMalformed (confirmado em teste).
+      S3_REGION: ${S3_REGION:-garage}
+    deploy:
+      replicas: 2
+
+  scheduler:
+    # Mesma imagem do worker (mesmas dependências: asyncpg, httpx, etc) —
+    # só troca o comando. Processo separado do worker (que consome a fila
+    # RabbitMQ) para não acoplar a rotina diária de cobrança ao
+    # processamento de mensagens; se um cair, o outro continua.
+    build: ./worker
+    command: ["uv", "run", "python", "scheduler.py"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
+      ONBOARDING_INTERNAL_URL: http://onboarding:3001
+      # Hora do dia (0-23, fuso do container) em que a rotina de geração
+      # de cobrança mensal roda. Garanta TZ configurado no ambiente em
+      # produção, senão isso roda no horário UTC do host.
+      GERAR_COBRANCAS_HORA: ${GERAR_COBRANCAS_HORA:-6}
+      # Hora do dia (0-23, fuso do container) em que o lembrete de agenda
+      # do dia é enviado por WhatsApp — antes do horário comercial, pro
+      # técnico ver a agenda já ao acordar.
+      LEMBRETE_AGENDA_HORA: ${LEMBRETE_AGENDA_HORA:-7}
+      # Hora do dia (0-23, fuso do container) em que cobranças vencidas
+      # são marcadas como 'overdue' e o técnico recebe um resumo
+      # consolidado por WhatsApp — reenviado todo dia enquanto a
+      # cobrança continuar sem pagamento.
+      COBRANCAS_ATRASADAS_HORA: ${COBRANCAS_ATRASADAS_HORA:-7}
+
+  onboarding:
+    build: ./onboarding
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_PRICE_ID: ${STRIPE_PRICE_ID}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      # Stripe Connect: cobrança do cliente final na conta do técnico.
+      # Endpoint de webhook SEPARADO do principal, com secret próprio
+      # (configurado no Stripe Dashboard em Connect > Webhooks).
+      STRIPE_CONNECT_WEBHOOK_SECRET: ${STRIPE_CONNECT_WEBHOOK_SECRET}
+      # Comissão da plataforma sobre cada cobrança paga (application fee).
+      PLATFORM_FEE_PERCENT: ${PLATFORM_FEE_PERCENT:-7}
+      APP_URL: ${APP_URL:-http://localhost:3001}
+    ports:
+      - "3001:3001"
+
+volumes:
+  pgdata:
+  waha_sessions:
+  garage_meta:
+  garage_data:

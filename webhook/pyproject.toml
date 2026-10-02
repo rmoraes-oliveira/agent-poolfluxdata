@@ -1,0 +1,16 @@
+[project]
+name = "poolfluxdata-webhook"
+version = "0.1.0"
+description = "Recebedor de webhooks do WAHA — resolve tenant e publica no RabbitMQ"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "aio-pika>=9.4",
+    "asyncpg>=0.29",
+]
+
+[dependency-groups]
+dev = [
+    "pyflakes>=4.0.0",
+]

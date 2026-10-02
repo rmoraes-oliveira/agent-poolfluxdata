@@ -1,0 +1,25 @@
+{
+  "name": "poolfluxdata-onboarding",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "migrate": "node-pg-migrate -j sql"
+  },
+  "dependencies": {
+    "next": "15.5.26",
+    "pg": "8.13.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "stripe": "17.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.9.0",
+    "@types/pg": "8.11.10",
+    "@types/react": "18.3.12",
+    "node-pg-migrate": "^9.0.0",
+    "typescript": "5.6.3"
+  }
+}

@@ -1,0 +1,32 @@
+# Config do Garage (garagehq.deuxfleurs.fr) — substitui o MinIO como
+# storage S3-compatible, que descontinuou suas imagens Docker públicas
+# em set/2026. Modo single-node, só para dev/self-host simples — não é
+# uma config de cluster com alta disponibilidade (replication_factor=1
+# não sobrevive à perda do único nó).
+#
+# rpc_secret abaixo é um valor de exemplo para dev local — gere o seu
+# com `openssl rand -hex 32` para qualquer ambiente real, não reuse
+# este.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+rpc_secret = "4fad8d15162bdaf20a6af441bf2b9594eb03a92491f968c4c07edd0cb2ffdc8c"
+
+[s3_api]
+# Nome da região usado na assinatura AWS SigV4 — o client S3 (boto3)
+# precisa declarar essa mesma região (region_name="garage"), senão a
+# assinatura da requisição não bate e toda chamada falha com
+# "AuthorizationHeaderMalformed" (confirmado em teste manual).
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+# root_domain não configurado: path-style (http://host:porta/bucket/key)
+# fica sempre disponível independente disso — é o formato que
+# worker/media.py usa via boto3 com endpoint_url.
+
+[admin]
+api_bind_addr = "[::]:3903"
