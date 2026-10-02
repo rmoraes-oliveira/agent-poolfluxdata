@@ -65,6 +65,15 @@ _INTENT_TERMS = {
 }
 
 
+# Read-only questions about a client's pools need search_client_pools, which
+# is left out of the client_pool group because, next to the write tools, it
+# tempts the model into a pointless lookup before update_pool/register_pool.
+_QUERY_TERMS = (
+    "quais", "qual", "quantas", "lista", "listar", "mostra", "mostrar", "tem",
+)
+_QUERY_EXTRA_TOOLS = {"client_pool": frozenset({"search_client_pools"})}
+
+
 def _normalize(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text.casefold())
     return "".join(char for char in decomposed if not unicodedata.combining(char))
@@ -91,6 +100,9 @@ def select_tools_for_message(
         return list(all_tools)
 
     allowed_names = TOOL_GROUPS[group]
+    normalized = _normalize(message)
+    if any(re.search(rf"(?<!\w){term}(?!\w)", normalized) for term in _QUERY_TERMS):
+        allowed_names = allowed_names | _QUERY_EXTRA_TOOLS.get(group, frozenset())
     selected = [tool for tool in all_tools if tool.__name__ in allowed_names]
     if len(selected) != len(allowed_names):
         return list(all_tools)

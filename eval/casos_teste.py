@@ -159,4 +159,10 @@ CASOS = [
         "tool_esperada": "pool_parameter_trend",
         "args_chave": {"client_name": "maria", "visit_count": 5},
     },
+    {
+        "id": "listar_piscinas_cliente",
+        "mensagem": "quais piscinas a Maria tem e qual a mensalidade de cada?",
+        "tool_esperada": "search_client_pools",
+        "args_chave": {"client_name": "maria"},
+    },
 ]

@@ -17,7 +17,7 @@ argumentos certos.
 
 ## O que ele testa
 
-- `casos_teste.py`: 22 mensagens de técnico, incluindo casos ambíguos. Por exemplo, "amanhã vou na piscina do João" deve chamar `schedule_visit`, não `register_visit`.
+- `casos_teste.py`: 23 mensagens de técnico, incluindo casos ambíguos. Por exemplo, "amanhã vou na piscina do João" deve chamar `schedule_visit`, não `register_visit`.
 - `tools_spy_current.py`: as 25 ferramentas atuais de `worker/agent.py`, com nomes, argumentos visíveis ao modelo e descrições alinhados às reais. `RunContext` é injetado pelo Agno e não faz parte do schema visível. As spies registram chamadas e retornam fixtures, sem acessar banco ou serviços externos.
 - O `SYSTEM_PROMPT` é importado diretamente de `worker/agent.py` para refletir o prompt de produção.
 - Cada caso declara `lookup_esperado` quando depende de dados de cliente, piscina ou visita. O runner exige que esse lookup ocorra antes da ação final, no mesmo turno.
@@ -79,7 +79,7 @@ Para cada caso, o resultado considera a ferramenta final, o lookup obrigatório,
 - 🟡 ferramenta final correta, mas lookup, argumentos ou resposta falharam
 - ❌ ferramenta final incorreta, nenhuma ferramenta chamada ou ação proibida
 
-O resumo final mostra, por modelo, `X/22` acertos da ferramenta esperada e `X/22` casos completos (ferramenta + lookup + argumentos + resposta).
+O resumo final mostra, por modelo, `X/23` acertos da ferramenta esperada e `X/23` casos completos (ferramenta + lookup + argumentos + resposta).
 
 ## Depois de rodar
 
