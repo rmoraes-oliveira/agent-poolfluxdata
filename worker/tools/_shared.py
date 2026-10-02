@@ -88,3 +88,60 @@ def _next_billing_date(billing_day: int, today: date | None = None) -> date:
     if candidate < today:
         candidate += relativedelta(months=1)
     return candidate
+
+
+async def resolve_pool_id(
+    conn, pool_id: str | None, client_name: str | None, active: bool = True
+):
+    """Returns (pool_id, None) when pool_id is given or client_name matches
+    exactly one active pool; otherwise (None, error_dict) listing the
+    candidates so the LLM can ask the technician — never guesses. Lets the
+    action tools do the lookup themselves (active=False looks among
+    deactivated pools, for reactivation) instead of costing the LLM an
+    extra search_client_pools round trip."""
+    if pool_id:
+        return pool_id, None
+    if not client_name:
+        return None, {"error": "informe client_name ou pool_id"}
+    rows = await conn.fetch(
+        """select pi.id as pool_id, pi.nickname, cl.name as client
+           from pools pi join clients cl on cl.id = pi.client_id
+           where pi.active = $2 and cl.active
+             and (cl.name ilike $1 or pi.nickname ilike $1)
+           order by cl.name limit 5""",
+        f"%{client_name}%", active,
+    )
+    if len(rows) == 1:
+        return str(rows[0]["pool_id"]), None
+    if not rows:
+        return None, {"error": f"nenhuma piscina {'ativa' if active else 'inativa'} encontrada para '{client_name}' — confirme o nome com o técnico"}
+    return None, {
+        "error": "mais de uma piscina encontrada — pergunte ao técnico qual e repita com pool_id",
+        "candidates": [
+            {"pool_id": str(r["pool_id"]), "client": r["client"], "nickname": r["nickname"]}
+            for r in rows
+        ],
+    }
+
+
+async def resolve_client_id(conn, client_id: str | None, client_name: str | None):
+    """Client counterpart of resolve_pool_id: (client_id, None) when given or
+    when client_name matches exactly one active client; otherwise
+    (None, error_dict) with candidates — never guesses."""
+    if client_id:
+        return client_id, None
+    if not client_name:
+        return None, {"error": "informe client_name ou client_id"}
+    rows = await conn.fetch(
+        """select id, name from clients
+           where active and name ilike $1 order by name limit 5""",
+        f"%{client_name}%",
+    )
+    if len(rows) == 1:
+        return str(rows[0]["id"]), None
+    if not rows:
+        return None, {"error": f"nenhum cliente ativo encontrado para '{client_name}' — confirme o nome ou cadastre o cliente antes"}
+    return None, {
+        "error": "mais de um cliente encontrado — pergunte ao técnico qual e repita com client_id",
+        "candidates": [{"client_id": str(r["id"]), "name": r["name"]} for r in rows],
+    }

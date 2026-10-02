@@ -1,6 +1,8 @@
 import asyncpg
 from agno.run.base import RunContext
 
+from ._shared import resolve_client_id, resolve_pool_id
+
 
 async def search_client_pools(
     run_context: RunContext,
@@ -8,12 +10,10 @@ async def search_client_pools(
     client_id: str | None = None,
     include_inactive: bool = False,
 ) -> list[dict]:
-    """Lists a client's pools (search by client name, partial match, or
-    by client_id if already known). Use before
-    update_pool/deactivate_pool/register_visit when you only have the
-    client's name and need the pool_id — e.g. "change Maria's pool
-    monthly fee" requires finding her pool first. By default only
-    returns active pools."""
+    """Lists a client's pools (by client name, partial match, or client_id).
+    Use to show a client's pools. NOT needed before register_visit,
+    schedule_visit or the pool update/deactivate/reactivate tools (they
+    resolve the pool from client_name). Only active pools by default."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     rows = await conn.fetch(
         """select pi.id as pool_id, pi.nickname, pi.volume_liters,
@@ -31,23 +31,26 @@ async def search_client_pools(
 
 
 async def register_pool(
-    client_id: str,
     run_context: RunContext,
+    client_name: str | None = None,
+    client_id: str | None = None,
     nickname: str | None = None,
     volume_liters: float | None = None,
     treatment_type: str | None = None,
     monthly_fee: float | None = None,
 ) -> dict:
-    """Registers a pool for an already existing client (use
-    search_client or register_client first to have the client_id).
+    """Registers a pool for an existing client. Pass client_name (as mentioned
+    NOW) — the client is resolved automatically; if several match you get
+    candidates back, then repeat with client_id. For a client just created
+    with register_client, use the returned client_id.
 
-    monthly_fee is optional, but without it (and without the client's
-    billing_day — see register_client/update_client) this pool won't
-    enter the automatic monthly billing generation — ask the technician
-    if they want to set this up now or leave it for later. billing_day
-    belongs to the client, not the pool: a client with multiple pools
-    has one consolidated billing cycle."""
+    monthly_fee is optional, but without it (and the client's billing_day)
+    the pool won't enter automatic monthly billing — ask the technician if
+    they want to set it now. billing_day belongs to the client, not the pool."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    client_id, resolve_error = await resolve_client_id(conn, client_id, client_name)
+    if resolve_error:
+        return resolve_error
     row = await conn.fetchrow(
         """insert into pools
                (tenant_id, client_id, nickname, volume_liters, treatment_type,
@@ -60,18 +63,22 @@ async def register_pool(
 
 
 async def update_pool(
-    pool_id: str,
     run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
     nickname: str | None = None,
     volume_liters: float | None = None,
     treatment_type: str | None = None,
     monthly_fee: float | None = None,
 ) -> dict:
-    """Updates data for an already registered and ACTIVE pool. Only the
-    fields provided are changed — no need to repeat the ones that
-    didn't change. To change the billing day, use update_client instead
-    (billing_day belongs to the client, not the pool)."""
+    """Updates an ACTIVE pool. Pass client_name (as mentioned NOW) — the pool
+    is resolved automatically; if several match you get candidates back,
+    then repeat with pool_id. Only the fields provided are changed. To
+    change the billing day use update_client (it belongs to the client)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
+    if resolve_error:
+        return resolve_error
     row = await conn.fetchrow(
         """update pools set
                nickname = coalesce($2, nickname),
@@ -87,13 +94,19 @@ async def update_pool(
     return dict(row)
 
 
-async def deactivate_pool(pool_id: str, run_context: RunContext) -> dict:
-    """Deactivates a pool (e.g. client stopped using it or switched to a
-    different technician just for this pool). Does not erase
-    visit/charge history — it just stops appearing in normal
-    searches/schedule and stops entering the automatic monthly billing
-    generation."""
+async def deactivate_pool(
+    run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
+) -> dict:
+    """Deactivates a pool (history preserved; stops appearing in searches and
+    schedule, and leaves automatic monthly billing). Pass client_name (as mentioned NOW) — the
+    pool is resolved automatically; if several match you get candidates
+    back, then repeat with pool_id."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name, active=True)
+    if resolve_error:
+        return resolve_error
     row = await conn.fetchrow(
         "update pools set active = false where id = $1 returning id, nickname",
         pool_id,
@@ -103,12 +116,20 @@ async def deactivate_pool(pool_id: str, run_context: RunContext) -> dict:
     return {"pool_id": str(row["id"]), "nickname": row["nickname"], "status": "inativada"}
 
 
-async def reactivate_pool(pool_id: str, run_context: RunContext) -> dict:
-    """Reactivates a pool that was deactivated (goes back to appearing
-    in normal searches/schedule and goes back to entering the automatic
-    monthly billing generation, if monthly_fee is set on this pool and
-    billing_day is set on the client)."""
+async def reactivate_pool(
+    run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
+) -> dict:
+    """Reactivates a deactivated pool (back in searches, schedule and
+    automatic monthly billing if monthly_fee and the client's billing_day
+    are set). Pass client_name (as mentioned NOW) — the
+    pool is resolved automatically; if several match you get candidates
+    back, then repeat with pool_id."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name, active=False)
+    if resolve_error:
+        return resolve_error
     row = await conn.fetchrow(
         "update pools set active = true where id = $1 returning id, nickname",
         pool_id,

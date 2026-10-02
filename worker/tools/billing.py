@@ -7,7 +7,12 @@ from agno.run.base import RunContext
 
 from billing import APP_URL, create_charge_and_generate_link
 
-from ._shared import _next_billing_date, _parse_flexible_date, _to_whatsapp_id
+from ._shared import (
+    _next_billing_date,
+    _parse_flexible_date,
+    _to_whatsapp_id,
+    resolve_pool_id,
+)
 
 ONBOARDING_INTERNAL_URL = os.environ.get("ONBOARDING_INTERNAL_URL", "http://onboarding:3001")
 
@@ -31,13 +36,10 @@ async def manage_subscription(run_context: RunContext) -> dict:
 
 
 async def connect_payments(run_context: RunContext) -> dict:
-    """Generates a link for the technician to set up receiving payments
-    from their final clients (Stripe Connect — bank details, documents).
-    Use when the technician asks how to receive payment from clients, or
-    before the first time they try to use charge_client without having
-    set this up yet. After filling in the details on the link, the
-    technician receives a confirmation via WhatsApp as soon as Stripe
-    approves it (may take a few minutes)."""
+    """Generates a link for the technician to set up receiving payments from
+    final clients (Stripe Connect). Use when they ask how to receive payment,
+    or before charge_client if receiving isn't set up. Stripe approval
+    arrives later via WhatsApp."""
     tenant_id: str = run_context.dependencies["tenant_id"]
 
     # 30s (not 15s) because this endpoint calls the real Stripe API to
@@ -65,14 +67,12 @@ async def charge_client(
     due_date: str | None = None,
     pool_id: str | None = None,
 ) -> dict:
-    """Generates a charge for a final client (real money — payment link
-    on the technician's Connect account, platform commission auto
-    retained). Use connect_payments first if receiving isn't set up yet.
-    client_name must be the name as mentioned NOW (not copied from
-    history) — validated against client_id before charging. due_date
-    optional: falls back to the client's billing_day automatically. On
-    success, offer send_payment_link_to_client (with its own
-    confirmation)."""
+    """Generates a charge for a final client (real money — payment link on the
+    technician's Connect account). Use connect_payments first if receiving
+    isn't set up. client_name must be the name as mentioned NOW (not copied
+    from history) — validated against client_id. due_date optional: falls
+    back to the client's billing_day. On success, offer
+    send_payment_link_to_client (with its own confirmation)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     tenant_id: str = run_context.dependencies["tenant_id"]
 
@@ -108,13 +108,10 @@ async def charge_client(
 
 
 async def send_payment_link_to_client(charge_id: str, run_context: RunContext) -> dict:
-    """Sends the payment link of an already generated charge straight to
-    the final client's own WhatsApp (not the technician's). Use this
-    only after charge_client succeeded and the technician confirmed they
-    want the client notified directly — never send without that
-    confirmation. Requires the client to have a phone number on file;
-    returns an error if they don't (technician must pass the link along
-    manually in that case)."""
+    """Sends the payment link of an already generated charge to the final
+    client's own WhatsApp. Only after charge_client succeeded and the
+    technician confirmed. Errors if the client has no phone on file (then
+    the technician must pass the link along)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     (send_whatsapp_message,) = run_context.dependencies["send_whatsapp_message"]
 
@@ -149,10 +146,8 @@ async def send_payment_link_to_client(charge_id: str, run_context: RunContext) -
 async def check_pending_charges(
     run_context: RunContext, client_name: str | None = None
 ) -> list[dict]:
-    """Lists pending AND overdue charges (anything not yet paid),
-    optionally filtered by client. overdue means the due_date already
-    passed without payment — mention that distinction to the technician
-    when present, it's more urgent than a regular pending charge."""
+    """Lists pending AND overdue (due_date passed) charges, optionally by
+    client. Mention the overdue distinction — it's more urgent."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     if client_name:
         rows = await conn.fetch(
@@ -178,10 +173,9 @@ async def products_usage_report(
     days: int = 30,
     client_name: str | None = None,
 ) -> dict:
-    """Report on chemical product consumption and revenue received in
-    the last N days (default 30), optionally filtered by client. Use
-    when the technician asks for a period summary/report, how much
-    product was spent, or how much revenue was made."""
+    """Report of product consumption and revenue received in the last N days
+    (default 30), optionally by client. Use for period summaries, product
+    spent or revenue questions."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
 
     consumption_rows = await conn.fetch(
@@ -243,18 +237,20 @@ _IDEAL_RANGES = {
 
 
 async def pool_parameter_trend(
-    pool_id: str,
     run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
     visit_count: int = 5,
 ) -> dict:
-    """Shows how a pool's checklist parameters (pH, chlorine, alkalinity)
-    changed across its last N completed visits (default 5) — use when
-    the technician asks if a parameter has been trending up/down/stable
-    over time, not just the latest reading (suggest_dosage only looks at
-    the most recent visit). Useful for spotting a recurring problem
-    (e.g. pH consistently dropping suggests a leak or wrong product
-    dosage, not a one-off reading)."""
+    """Shows how a pool's parameters (pH, chlorine, alkalinity) changed across
+    its last N completed visits (default 5). Pass client_name (as mentioned
+    NOW) — the pool is resolved automatically; if several match you get
+    candidates back, then repeat with pool_id. Use for trend questions over
+    time; suggest_dosage only looks at the latest reading."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
+    if resolve_error:
+        return resolve_error
 
     rows = await conn.fetch(
         """select checklist, visit_date
@@ -297,14 +293,19 @@ async def pool_parameter_trend(
 
 
 async def suggest_dosage(
-    pool_id: str,
     run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
 ) -> dict:
-    """Suggests a product adjustment for a pool, based on the last
-    recorded reading and the average of recent visits (consumption
-    history). Use when the technician asks for a dosage
-    suggestion/tip, or asks if the pool's parameters are good."""
+    """Suggests a product adjustment for a pool, based on the last reading and
+    the average of recent consumption. Pass client_name (as mentioned NOW) —
+    the pool is resolved automatically; if several match you get candidates
+    back, then repeat with pool_id. Use for dosage tips or when asked if the
+    pool's parameters are good."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
+    if resolve_error:
+        return resolve_error
 
     last_visit = await conn.fetchrow(
         """select checklist, visit_date

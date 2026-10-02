@@ -28,14 +28,11 @@ async def register_client(
     notes: str | None = None,
     billing_day: int | None = None,
 ) -> dict:
-    """Registers a new client (pool owner). Use before registering their
-    pool, if the client doesn't exist yet (check with search_client first
-    to avoid duplicates).
+    """Registers a new client (pool owner). Check search_client first to avoid
+    duplicates; register the pool afterwards.
 
-    billing_day (1-28) is the day of the month this client gets charged
-    — shared across all of their pools (a client with multiple pools has
-    one consolidated billing cycle, not one per pool). Optional; ask the
-    technician if they want to set it now or later."""
+    billing_day (1-28) is the monthly charge day, shared by all the client's
+    pools. Optional; ask the technician if they want to set it now."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         """insert into clients (tenant_id, name, phone, address, notes, billing_day)
@@ -55,10 +52,8 @@ async def update_client(
     notes: str | None = None,
     billing_day: int | None = None,
 ) -> dict:
-    """Updates data for an already registered and ACTIVE client (use
-    search_client first to find the right client_id). Only the fields
-    provided are changed — no need to repeat the ones that didn't
-    change."""
+    """Updates an ACTIVE client (search_client first for the client_id). Only
+    the fields provided are changed."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         """update clients set
@@ -77,10 +72,8 @@ async def update_client(
 
 
 async def deactivate_client(client_id: str, run_context: RunContext) -> dict:
-    """Deactivates a client (e.g. no longer serviced by the technician).
-    Does not erase visit/charge history — it just stops appearing in
-    normal searches. Confirm with the technician before calling, this
-    action usually also applies to deactivating their pools (ask)."""
+    """Deactivates a client (history preserved; stops appearing in searches).
+    Confirm first; usually also deactivates their pools (ask)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         "update clients set active = false where id = $1 returning id, name",
@@ -92,9 +85,8 @@ async def deactivate_client(client_id: str, run_context: RunContext) -> dict:
 
 
 async def reactivate_client(client_id: str, run_context: RunContext) -> dict:
-    """Reactivates a client that was deactivated (goes back to appearing
-    in normal searches). Use search_client with include_inactive=true to
-    find the client_id of an inactive client."""
+    """Reactivates a deactivated client. Use search_client with
+    include_inactive=true to find the client_id."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         "update clients set active = true where id = $1 returning id, name",

@@ -7,7 +7,12 @@ from redis.asyncio import Redis
 
 from media import presign
 
-from ._shared import _parse_flexible_date, _to_whatsapp_id, normalize_checklist
+from ._shared import (
+    _parse_flexible_date,
+    _to_whatsapp_id,
+    normalize_checklist,
+    resolve_pool_id,
+)
 
 
 def _format_checklist(checklist: dict) -> str:
@@ -55,31 +60,34 @@ def _build_client_summary(
 
 
 async def register_visit(
-    pool_id: str,
     run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
     checklist: dict | None = None,
     notes: str | None = None,
     scheduled_visit_id: str | None = None,
     visit_date_override: str | None = None,
     products_used: list[dict] | None = None,
 ) -> dict:
-    """Registers a maintenance visit (default: now — use
-    visit_date_override, ISO 8601, only for a past day explicitly
-    mentioned). scheduled_visit_id completes an existing schedule entry
-    instead of creating a standalone visit (see list_schedule); omit for
-    a spontaneous report. products_used: [{"nome":..., "quantidade":...,
-    "unidade":...}] — see system prompt for when/why to fill this.
+    """Registers a maintenance visit. Pass client_name (as mentioned NOW) —
+    the pool is resolved automatically; if several match you get candidates
+    back, then repeat with pool_id. No lookup needed first. Default date:
+    now; use visit_date_override (ISO 8601) only for an explicitly mentioned
+    past day. scheduled_visit_id completes an existing schedule entry
+    (only if the technician says it was scheduled; omit otherwise, never
+    look it up first). products_used:
+    [{"nome":..., "quantidade":..., "unidade":...}].
 
-    checklist keys MUST be exactly: "ph", "cloro_livre", "alcalinidade"
-    (numeric values) and "limpeza_filtro" (boolean) — always use these
-    exact keys, never synonyms like "cloro" or "chlorine", even if the
-    technician used different words. suggest_dosage and
-    pool_parameter_trend only recognize these exact keys; anything else
-    is silently ignored.
+    checklist keys MUST be exactly "ph", "cloro_livre", "alcalinidade"
+    (numbers) and "limpeza_filtro" (boolean) — never synonyms like "cloro";
+    other keys are ignored by suggest_dosage/pool_parameter_trend.
 
     Pending photos/docs attach automatically; the client gets a WhatsApp
     summary if they have a phone on file."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
+    if resolve_error:
+        return resolve_error
     redis: Redis = run_context.dependencies["redis"]
     pending_media_key: str = run_context.dependencies["pending_media_key"]
     (send_whatsapp_message,) = run_context.dependencies["send_whatsapp_message"]
@@ -206,12 +214,9 @@ async def list_recent_visits(
     pool_nickname_or_client: str | None = None,
     days: int = 30,
 ) -> list[dict]:
-    """Lists recently completed visits (default last 30 days), most
-    recent first. Use to find the right visit_id before update_visit or
-    cancel_visit — e.g. technician says "I got the date wrong on Maria's
-    last visit", first search here to confirm which visit it is. Filter
-    by pool_nickname_or_client (client name or pool nickname, partial
-    match) if the technician mentions which one."""
+    """Lists recently completed visits (default last 30 days), newest first.
+    Use to find the visit_id before update_visit/cancel_visit/
+    view_visit_photos. Filter by pool_nickname_or_client (partial match)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     rows = await conn.fetch(
         """select v.id as visit_id, v.visit_date, v.checklist, v.notes,
@@ -230,12 +235,10 @@ async def list_recent_visits(
 
 
 async def view_visit_photos(visit_id: str, run_context: RunContext) -> dict:
-    """Resends to the technician, via WhatsApp, the attachments
-    (photos/documents) of an already registered visit. Use
-    list_recent_visits first to find the right visit_id. IMPORTANT: this
-    is the ONLY way to show attachments from a past visit — never tell
-    the technician that photos were sent without actually having called
-    this tool, that is misinformation."""
+    """Resends to the technician, via WhatsApp, the attachments of a
+    registered visit (list_recent_visits first for the visit_id). The ONLY
+    way to show past attachments — never claim they were sent without
+    calling this."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     (send_whatsapp_image,) = run_context.dependencies["send_whatsapp_image"]
     (send_whatsapp_file,) = run_context.dependencies["send_whatsapp_file"]
@@ -271,12 +274,9 @@ async def update_visit(
     checklist: dict | None = None,
     notes: str | None = None,
 ) -> dict:
-    """Corrects data for an already registered visit (e.g. wrong date,
-    incomplete checklist). Use list_recent_visits first to find the
-    right visit_id. Only the fields provided are changed — no need to
-    repeat the ones that didn't change. Does not resend a notification
-    to the final client (it was already sent at the original
-    registration)."""
+    """Corrects an already registered visit (list_recent_visits first for the
+    visit_id). Only the fields provided are changed. Doesn't notify the
+    final client again."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         """update visits set
@@ -295,11 +295,9 @@ async def update_visit(
 
 
 async def cancel_visit(visit_id: str, run_context: RunContext) -> dict:
-    """Cancels a visit registered by mistake (e.g. duplicated, or didn't
-    actually happen). Marks it as cancelled instead of deleting — it
-    disappears from the schedule and reports, but the history is
-    preserved. Use list_recent_visits first to confirm the right
-    visit_id."""
+    """Cancels a visit registered by mistake (marked cancelled, history kept;
+    removed from schedule and reports). list_recent_visits first to confirm
+    the visit_id."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         "update visits set status = 'cancelled' where id = $1 returning id",

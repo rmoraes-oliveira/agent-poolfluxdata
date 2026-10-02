@@ -4,7 +4,7 @@ import asyncpg
 from agno.run.base import RunContext
 from dateutil.relativedelta import relativedelta
 
-from ._shared import _parse_flexible_date
+from ._shared import _parse_flexible_date, resolve_pool_id
 
 # How many future occurrences to generate at once when scheduling a
 # recurring visit — same idea as poolsync (which generates a fixed batch
@@ -35,18 +35,22 @@ def _occurrence_n(initial_date, recurrence_type: str, n: int):
 
 
 async def schedule_visit(
-    pool_id: str,
     scheduled_date: str,
     run_context: RunContext,
+    client_name: str | None = None,
+    pool_id: str | None = None,
     recurrence_type: str | None = None,
 ) -> dict:
-    """Schedules a future visit for a pool. scheduled_date in ISO format
-    (e.g. "2026-10-15T14:00:00" or just "2026-10-15" for an all-day
-    entry). If recurrence_type is given ("weekly", "biweekly" or
-    "monthly"), automatically generates the
-    next occurrences at the same frequency starting from that date — no
-    need to schedule them one by one."""
+    """Schedules a future visit. Pass client_name (as mentioned NOW) — the
+    pool is resolved automatically; if several match you get candidates
+    back, then repeat with pool_id. No lookup needed first. scheduled_date in ISO format
+    ("2026-10-15T14:00:00" or "2026-10-15" for all-day). With
+    recurrence_type ("weekly", "biweekly" or "monthly") the next occurrences
+    are generated automatically."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
+    if resolve_error:
+        return resolve_error
 
     initial_date = _parse_flexible_date(scheduled_date)
 
