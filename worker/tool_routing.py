@@ -60,9 +60,15 @@ _INTENT_TERMS = {
     ),
     "analytics": (
         "relatorio", "consumo", "faturei", "faturamento", "dosagem",
-        "parametro", "parametros", "tendencia", "subindo", "descendo", "usou", "usei",
+        "parametro", "parametros", "tendencia", "subindo", "descendo",
     ),
 }
+
+# "usei"/"usou" also show up when reporting a visit ("usei 400g de cloro"),
+# so they only count for analytics when the message also asks for an amount
+# ("quanto cloro usei na visita...").
+_WEAK_ANALYTICS_TERMS = ("usou", "usei")
+_AMOUNT_TERMS = ("quanto", "quantos", "total", "gastei", "gastou")
 
 
 # Read-only questions about a client's pools need search_client_pools, which
@@ -79,15 +85,25 @@ def _normalize(text: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
+def _has_term(normalized: str, terms) -> bool:
+    return any(
+        re.search(rf"(?<!\w){re.escape(term.strip())}(?!\w)", normalized)
+        for term in terms
+    )
+
+
 def choose_tool_group(message: str) -> str | None:
     normalized = _normalize(message)
     matches = [
         group for group, terms in _INTENT_TERMS.items()
-        if any(
-            re.search(rf"(?<!\w){re.escape(term.strip())}(?!\w)", normalized)
-            for term in terms
-        )
+        if _has_term(normalized, terms)
     ]
+    if (
+        "analytics" not in matches
+        and _has_term(normalized, _WEAK_ANALYTICS_TERMS)
+        and _has_term(normalized, _AMOUNT_TERMS)
+    ):
+        matches.append("analytics")
     return matches[0] if len(matches) == 1 else None
 
 
