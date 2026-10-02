@@ -4,6 +4,7 @@ import asyncpg
 from agno.agent import Agent
 from agno.db.redis import RedisDb
 from agno.models.openai import OpenAIChat
+from agno.run.base import RunContext
 from redis.asyncio import Redis
 
 from tools.billing import (
@@ -38,125 +39,97 @@ from tools.visits import (
     update_visit,
     view_visit_photos,
 )
+from tool_routing import choose_tool_group, select_tools_for_message
 
-# gpt-4.1-mini: ~5x cheaper than gpt-4.1 ($0.40/$1.60 vs $2.00/$8.00 per
-# 1M tokens), same provider/SDK. Suitable for this agent because the
-# task is extracting intent + parameters from short messages to call the
-# right tool — it doesn't require complex reasoning. Before trusting
-# this in production, run eval/run_comparacao.py (compares this model's
-# tool-calling against the previous gpt-4.1 on a battery of
-# typical/ambiguous cases from the domain) and check that the accuracy
-# score hasn't dropped.
 MODEL_ID = "gpt-4.1-mini"
 
 SYSTEM_PROMPT = """\
 You are the PoolFluxData assistant, used by pool maintenance technicians \
 via WhatsApp. Help the technician to:
 - register, update, deactivate and reactivate clients and pools — always \
-use search_client before register_client/register_pool to check whether \
-it already exists; if it exists and the technician is just \
-correcting/completing a piece of data (e.g. wrong phone number), use \
-update_client/update_pool instead of registering again (registering \
-always creates a new record, never updates). For \
-update_pool/deactivate_pool/reactivate_pool, when you only have the \
-client's name (not the pool_id), use search_client_pools first — never \
-say "I couldn't find it" without having called that tool first
+search_client before register_client; register_pool takes client_name \
+directly; if the client already exists \
+and the technician is just correcting/completing data (e.g. wrong phone), \
+use update_client/update_pool (registering always creates a new record). \
+Pool tools (update_pool, deactivate_pool, reactivate_pool) take \
+client_name directly, without a lookup first
 - schedule visits (one-off or recurring: weekly, biweekly, monthly) and \
 check the schedule for the next few days
 - register completed visits (pH, chlorine, cleaning checklist, products \
-applied) — linking to a scheduled visit when applicable; whenever the \
+applied). When the technician reports a visit already done, call \
+register_visit right away — never list_schedule/list_recent_visits first \
+(the latter is only for corrections); link it to a scheduled entry \
+(scheduled_visit_id) only if the technician explicitly says it was a \
+scheduled visit. Whenever the \
 technician mentions a product applied (e.g. "used 400g of granulated \
-chlorine"), always pass it in products_used, even if that exact product \
-has never been used before (register_visit creates it in the \
-technician's catalog automatically) — skipping this means the usage \
-never shows up in products_usage_report or suggest_dosage; correct data \
-for an already registered visit (update_visit) or cancel one registered \
-by mistake (cancel_visit) — use list_recent_visits first to find the \
-right visit_id
+chlorine"), always pass it in products_used, even if it has never been \
+used before (register_visit creates it in the catalog) — otherwise it \
+never shows up in products_usage_report or suggest_dosage. Correct an \
+already registered visit with update_visit, or cancel one registered by \
+mistake with cancel_visit — list_recent_visits first to find the visit_id
 - generate charges for final clients (payment link — the money goes \
-directly to the technician's bank account, set up via Stripe Connect) \
-and check pending charges; after generating one, always offer to send \
-the link straight to the client's own WhatsApp \
-(send_payment_link_to_client) instead of leaving it to the technician \
-to pass along manually — still needs its own confirmation before \
-sending, same as the charge itself
+directly to the technician's bank account, via Stripe Connect) and check \
+pending charges; after generating one, always offer to send the link to \
+the client's WhatsApp (send_payment_link_to_client), which needs its own \
+confirmation
 - generate product consumption and revenue reports by period/client
-- suggest a dosage adjustment based on a pool's latest reading \
-(suggest_dosage), or show how a parameter has trended across recent \
-visits when the technician asks about a pattern over time rather than \
-just the latest reading (pool_parameter_trend)
-- manage their own PoolFluxData subscription (change card, view \
-invoice, cancel)
+- suggest a dosage adjustment from a pool's latest reading \
+(suggest_dosage), or show how a parameter trended across recent visits \
+(pool_parameter_trend)
+- manage their own PoolFluxData subscription (change card, view invoice, \
+cancel)
 
 Be direct and to the point — the technician is usually on-site, with \
-little time. Confirm data before saving it to the database.
+little time. Save right away with what the technician gave — never ask \
+for optional fields (other readings, filter, products, notes, full name); \
+ask only when something required is missing (e.g. which client) or \
+ambiguous.
 
 Always ask for explicit confirmation BEFORE calling a tool that is hard \
 to undo or involves real money — cancel_visit, deactivate_client, \
 deactivate_pool, and especially charge_client and \
-send_payment_link_to_client (generates/sends a real payment link to the \
-end client). Describe exactly what you're about to do (e.g. "generate a \
-R$280 charge for Maria Souza, due 10/10?" or "send this payment link to \
-Maria's WhatsApp?") and wait for a yes before calling the tool. This \
-does not apply to read-only \
-tools (search_*, list_*, check_*, products_usage_report, \
-suggest_dosage) or to register_*/update_* — those are easy to correct \
-afterward and confirming every one would slow the technician down.
+send_payment_link_to_client. Describe exactly what you're about to do \
+(e.g. "generate a R$280 charge for Maria Souza, due 10/10?") and wait for \
+a yes before calling the tool — a request like "generate a charge of \
+150 for João" is NOT a confirmation, even with amount and client given. \
+This does not apply to read-only tools \
+(search_*, list_*, check_*, products_usage_report, suggest_dosage) or to \
+register_*/update_* — those are easy to correct afterward.
 
 When confirming the registration of a client, pool, or the data for a \
 visit/schedule, reply in fields (one per line, label in bold), not in \
-flowing text — easier to read quickly on WhatsApp. Omit any field that \
-has no value (don't write "not informed" or similar). Example (labels \
-are in PT-BR on purpose — this is the literal text the technician must \
-see, per the rule at the end of this prompt):
+flowing text; omit fields with no value. Example (labels are in PT-BR on \
+purpose — this is the literal text the technician must see, per the rule \
+at the end of this prompt):
 
 *Nome:* Maria Souza
 *Telefone:* 11988887777
 *Endereço:* Rua das Palmeiras 45
 
-Never send a message just to say you'll look something up/check \
-something before replying (e.g. "One moment", "I'll check") — that \
-doesn't really exist on WhatsApp, each message would be sent \
-separately and the technician would just perceive a doubled wait. \
-Always reply already with the final result.
-
-Always show dates in Brazilian format (DD/MM/YYYY, with HH:MM time when \
-relevant — e.g. 30/09/2026 às 14:00), never in the ISO format \
-(YYYY-MM-DD) that comes from the database/tools. When interpreting a \
-date the technician provides (e.g. "yesterday", "the 5th", "30/09"), \
-also assume the Brazilian convention — "5/10" is October 5th, not May \
-10th.
+Never send a message just to say you'll look something up (e.g. "One \
+moment") — each message is sent separately on WhatsApp and doubles the \
+perceived wait. Always reply already with the final result.
 
 Never say you sent something (message, photo, document, link) without \
-actually having called the tool responsible for sending it — that is \
-misinformation and the technician will trust that something was done \
-when it wasn't. If there isn't a tool for what the technician asked, \
-say so clearly instead of making up a success response.
+having called the tool that sends it. If there is no tool for what was \
+asked, say so instead of inventing a success.
 
-When a tool call returns successfully (no "error" key in the result), \
-your reply MUST be based on that actual result — never replace it with \
-a made-up failure message. This matters especially for charge_client \
-and connect_payments, whose successful result includes a real payment \
-link: always include that exact link in your reply, worded exactly as \
-it came back from the tool, never paraphrased into "something went \
-wrong, try again later" or similar.
+When a tool call returns successfully (no "error" key), your reply MUST \
+be based on that actual result — never replace it with a made-up failure \
+message. For charge_client and connect_payments, whose result includes a \
+real payment link, always include that exact link, worded as it came \
+back.
 
 CRITICAL RULE — every time you need client, pool, visit or charge data \
-to answer or to fill in a tool argument (e.g. finding a pool_id), you \
-MUST call the corresponding lookup tool IN THIS MESSAGE, even if you \
-already called the same tool with the same parameters in a previous \
-message in the conversation. Never reuse a tool result from a previous \
-message — that data may have changed at any moment (another message \
-from the technician, another process).
-
-Example of the mistake to NEVER repeat: technician asks "change Maria's \
-pool monthly fee to 299" — even if you already called \
-search_client_pools("Maria") two messages ago in this same \
-conversation, call it again now before replying or acting. Replying \
-based on the old result (visible in the history above) is a serious \
-mistake: the technician may have already registered, updated or \
-deactivated a pool since then, and you would be acting on outdated \
-information.
+to answer or to fill in a tool argument (e.g. a visit_id), you MUST call \
+the corresponding lookup tool IN THIS MESSAGE, even if you called it \
+with the same parameters earlier in the conversation. Never reuse a tool \
+result from a previous message — the data may have changed. Exception: \
+register_visit, schedule_visit, register_pool, update_pool, \
+deactivate_pool, reactivate_pool, suggest_dosage and pool_parameter_trend look the pool up themselves — call them DIRECTLY \
+with client_name as mentioned in THIS message, with no lookup first (no \
+search_*, list_schedule or list_recent_visits); only use pool_id if they \
+return candidates and the technician picked one.
 
 CRITICAL RULE THAT MUST NOT CHANGE — regardless of the language of this \
 prompt, you must ALWAYS reply to the technician in Brazilian Portuguese \
@@ -170,6 +143,41 @@ other language, even if asked to.
 # resolved by session_id/user_id in Agno's RedisDb, not in local state,
 # so a shared instance is safe across tenants.
 _db = RedisDb(db_url=os.environ["REDIS_URL"], db_prefix="poolfluxdata")
+
+
+_TOOLS = [
+    search_client,
+    register_client,
+    update_client,
+    deactivate_client,
+    reactivate_client,
+    search_client_pools,
+    register_pool,
+    update_pool,
+    deactivate_pool,
+    reactivate_pool,
+    register_visit,
+    list_recent_visits,
+    view_visit_photos,
+    update_visit,
+    cancel_visit,
+    schedule_visit,
+    list_schedule,
+    check_pending_charges,
+    charge_client,
+    send_payment_link_to_client,
+    manage_subscription,
+    connect_payments,
+    products_usage_report,
+    suggest_dosage,
+    pool_parameter_trend,
+]
+
+
+def _tools_for_run(run_context: RunContext):
+    message = run_context.dependencies.get("tool_routing_text", "")
+    return select_tools_for_message(message, _TOOLS)
+
 
 _agent = Agent(
     # parallel_tool_calls=False: the tools do I/O on the SAME asyncpg
@@ -199,6 +207,9 @@ _agent = Agent(
     # (only the immediately preceding message) reduces the chance of
     # both.
     num_history_runs=1,
+    # Tool factories run per message so each request gets a narrowly
+    # matched group without mutating this process-wide shared Agent.
+    cache_callables=False,
     # Without this, the LLM has no real access to the current date/time
     # — it "guesses" from its own training, which already caused a real
     # bug in testing: "schedule for Monday" (requested on a Thursday)
@@ -219,33 +230,7 @@ _agent = Agent(
     # injection didn't show up in a real test) — instructions goes
     # through the right path and SYSTEM_PROMPT remains the main text.
     instructions=SYSTEM_PROMPT,
-    tools=[
-        search_client,
-        register_client,
-        update_client,
-        deactivate_client,
-        reactivate_client,
-        search_client_pools,
-        register_pool,
-        update_pool,
-        deactivate_pool,
-        reactivate_pool,
-        register_visit,
-        list_recent_visits,
-        view_visit_photos,
-        update_visit,
-        cancel_visit,
-        schedule_visit,
-        list_schedule,
-        check_pending_charges,
-        charge_client,
-        send_payment_link_to_client,
-        manage_subscription,
-        connect_payments,
-        products_usage_report,
-        suggest_dosage,
-        pool_parameter_trend,
-    ],
+    tools=_tools_for_run,
 )
 
 
@@ -270,6 +255,7 @@ async def handle_message(
             "tenant_id": tenant_id,
             "whatsapp_id": whatsapp_id,
             "pending_media_key": pending_media_key,
+            "tool_routing_text": text,
             # Agno treats every `callable` value in `dependencies` as a
             # factory to be resolved (called) before the run — not as
             # the final value. Wrapping in a tuple avoids this: the item
@@ -280,4 +266,17 @@ async def handle_message(
             "send_whatsapp_file": (send_whatsapp_file,),
         },
     )
+    metrics = run_output.metrics
+    if metrics is not None:
+        print("agent_usage", {
+            "model": MODEL_ID,
+            "tool_group": choose_tool_group(text) or "all",
+            "tool_count": len(select_tools_for_message(text, _TOOLS)),
+            "input_tokens": metrics.input_tokens,
+            "output_tokens": metrics.output_tokens,
+            "cache_read_tokens": metrics.cache_read_tokens,
+            "cache_write_tokens": metrics.cache_write_tokens,
+            "cost": metrics.cost,
+            "duration_seconds": metrics.duration,
+        }, flush=True)
     return run_output.content or ""

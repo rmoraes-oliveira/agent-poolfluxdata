@@ -1,0 +1,97 @@
+import re
+import unicodedata
+from collections.abc import Callable, Sequence
+
+
+TOOL_GROUPS = {
+    "client_pool": frozenset({
+        "search_client",
+        "register_client",
+        "update_client",
+        "deactivate_client",
+        "reactivate_client",
+        "register_pool",
+        "update_pool",
+        "deactivate_pool",
+        "reactivate_pool",
+    }),
+    "visits": frozenset({
+        "register_visit",
+        "list_recent_visits",
+        "view_visit_photos",
+        "update_visit",
+        "cancel_visit",
+        "schedule_visit",
+        "list_schedule",
+    }),
+    "billing": frozenset({
+        "search_client",
+        "search_client_pools",
+        "check_pending_charges",
+        "charge_client",
+        "send_payment_link_to_client",
+        "manage_subscription",
+        "connect_payments",
+    }),
+    "analytics": frozenset({
+        "products_usage_report",
+        "suggest_dosage",
+        "pool_parameter_trend",
+    }),
+}
+
+_INTENT_TERMS = {
+    "client_pool": (
+        "novo cliente", "cliente novo", "cadastrar cliente", "cadastra cliente",
+        "telefone", "endereco", "mensalidade", "volume", "tratamento",
+        "atualiza o cadastro", "atualize o cadastro", "inativa cliente",
+        "desativa cliente", "reativa cliente", "nova piscina",
+        "cadastrar piscina", "cadastra uma piscina",
+    ),
+    "visits": (
+        "visita", "visitar", "agendar", "agenda", "agendado", "agendada",
+        "agendados", "agendadas", "foto", "fotos", "anexo", "limpeza",
+        "observacoes", "acabei", "terminei", "troquei", "amanha", "vou na",
+        "vou no",
+    ),
+    "billing": (
+        "cobranca", "cobrancas", "pagamento", "pagar", "receber", "pendente", "atrasad",
+        "vencimento", "assinatura", "cartao", "fatura", "cobrar",
+    ),
+    "analytics": (
+        "relatorio", "consumo", "faturei", "faturamento", "dosagem",
+        "parametro", "parametros", "tendencia", "subindo", "descendo", "usou", "usei",
+    ),
+}
+
+
+def _normalize(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def choose_tool_group(message: str) -> str | None:
+    normalized = _normalize(message)
+    matches = [
+        group for group, terms in _INTENT_TERMS.items()
+        if any(
+            re.search(rf"(?<!\w){re.escape(term.strip())}(?!\w)", normalized)
+            for term in terms
+        )
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def select_tools_for_message(
+    message: str,
+    all_tools: Sequence[Callable],
+) -> list[Callable]:
+    group = choose_tool_group(message)
+    if group is None:
+        return list(all_tools)
+
+    allowed_names = TOOL_GROUPS[group]
+    selected = [tool for tool in all_tools if tool.__name__ in allowed_names]
+    if len(selected) != len(allowed_names):
+        return list(all_tools)
+    return selected
