@@ -381,6 +381,25 @@ async def _send_dlq_alert(
             print(f"falha ao enviar alerta de DLQ para o WhatsApp: {alert_err}")
 
 
+# O WAHA pode entregar o mesmo evento mais de uma vez (webhook configurado na
+# sessão E no ambiente global, ou reentrega após falha). Sem esta checagem cada
+# cópia seria processada e respondida de novo — a resposta chegava duplicada.
+# A chave é o id da mensagem do WhatsApp (estável entre cópias); na falta dele,
+# o id do evento. SET NX é atômico, então vale mesmo com vários workers.
+EVENT_DEDUP_TTL_SECONDS = 6 * 3600
+
+
+async def _is_duplicate_event(redis: Redis, body: dict) -> bool:
+    raw = body.get("raw_event") or {}
+    key_id = (raw.get("payload") or {}).get("id") or raw.get("id")
+    if not key_id:
+        return False
+    won = await redis.set(
+        f"seen_event:{key_id}", "1", nx=True, ex=EVENT_DEDUP_TTL_SECONDS
+    )
+    return not won
+
+
 async def process_message(
     message: aio_pika.IncomingMessage,
     db_pool: asyncpg.Pool,
@@ -388,6 +407,13 @@ async def process_message(
 ):
     async with message.process():
         body = json.loads(message.body)
+
+        if await _is_duplicate_event(redis, body):
+            print(
+                f"evento duplicado ignorado: {(body.get('raw_event') or {}).get('id')}",
+                flush=True,
+            )
+            return
 
         last_error: Exception | None = None
         for attempt in range(1, MAX_PROCESSING_ATTEMPTS + 1):
