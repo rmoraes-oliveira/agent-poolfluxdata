@@ -7,4 +7,5 @@ Requires=docker.service
 Type=oneshot
 # Ajuste o caminho para onde o projeto está no servidor.
 WorkingDirectory=/opt/poolfluxdata
+Environment=WAHA_PROD=1
 ExecStart=/opt/poolfluxdata/scripts/waha-ops.sh update

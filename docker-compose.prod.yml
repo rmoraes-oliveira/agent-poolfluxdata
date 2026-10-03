@@ -1,0 +1,121 @@
+# Sobreposição de PRODUÇÃO. Use junto com o compose base:
+#
+#   docker compose --env-file .env.prod \
+#     -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# O que muda em relação ao desenvolvimento:
+#  - só o Caddy (80/443) publica portas; Postgres, Redis, RabbitMQ, Garage,
+#    webhook e onboarding ficam apenas na rede interna do Docker;
+#  - WAHA e a UI do RabbitMQ escutam só em 127.0.0.1 (acesso por túnel SSH);
+#  - nenhuma senha/chave padrão de dev: variável ausente => o compose falha;
+#  - modo de teste manual desligado e logs com rotação (não enchem o disco).
+# Exige Docker Compose >= 2.24 (tags !reset / !override).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - onboarding
+    environment:
+      DOMAIN: "${DOMAIN:?defina DOMAIN, ex: app.seudominio.com.br}"
+      ACME_EMAIL: "${ACME_EMAIL:?defina ACME_EMAIL para o Let's Encrypt}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}"
+    ports: !reset []
+    logging: *logging
+
+  redis:
+    # Sem senha, mas sem porta publicada: só a rede interna alcança.
+    ports: !reset []
+    logging: *logging
+
+  rabbitmq:
+    environment:
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD:?defina RABBITMQ_PASSWORD}"
+    ports: !override
+      - "127.0.0.1:15672:15672"   # UI de administração, só por túnel SSH
+    logging: *logging
+
+  garage:
+    environment:
+      GARAGE_DEFAULT_ACCESS_KEY: "${S3_ACCESS_KEY:?defina S3_ACCESS_KEY}"
+      GARAGE_DEFAULT_SECRET_KEY: "${S3_SECRET_KEY:?defina S3_SECRET_KEY}"
+    ports: !reset []
+    logging: *logging
+
+  waha:
+    environment:
+      WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
+      WAHA_API_KEY_PLAIN: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
+      WAHA_DASHBOARD_USERNAME: "${WAHA_DASHBOARD_USERNAME:?defina WAHA_DASHBOARD_USERNAME}"
+      WAHA_DASHBOARD_PASSWORD: "${WAHA_DASHBOARD_PASSWORD:?defina WAHA_DASHBOARD_PASSWORD}"
+      WHATSAPP_SWAGGER_USERNAME: "${WAHA_DASHBOARD_USERNAME:?defina WAHA_DASHBOARD_USERNAME}"
+      WHATSAPP_SWAGGER_PASSWORD: "${WAHA_DASHBOARD_PASSWORD:?defina WAHA_DASHBOARD_PASSWORD}"
+      WHATSAPP_HOOK_CUSTOM_HEADERS: "X-Webhook-Secret:${WAHA_WEBHOOK_SECRET:?defina WAHA_WEBHOOK_SECRET}"
+    ports: !override
+      - "127.0.0.1:3000:3000"     # dashboard (QR code) só por túnel SSH
+    logging: *logging
+
+  webhook:
+    environment:
+      RABBITMQ_URL: amqp://poolflux:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      WAHA_WEBHOOK_SECRET: "${WAHA_WEBHOOK_SECRET:?defina WAHA_WEBHOOK_SECRET}"
+      TEST_MODE_ALLOWED_WHATSAPP_ID: ""
+    ports: !reset []
+    logging: *logging
+
+  worker:
+    environment:
+      RABBITMQ_URL: amqp://poolflux:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:?defina OPENAI_API_KEY}"
+      GROQ_API_KEY: "${GROQ_API_KEY:?defina GROQ_API_KEY}"
+      ONBOARDING_URL: https://${DOMAIN}/assinar
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:?defina S3_ACCESS_KEY}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:?defina S3_SECRET_KEY}"
+      TZ: ${TZ:-America/Sao_Paulo}
+    logging: *logging
+
+  scheduler:
+    environment:
+      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
+      TZ: ${TZ:-America/Sao_Paulo}
+    logging: *logging
+
+  onboarding:
+    environment:
+      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
+      STRIPE_SECRET_KEY: "${STRIPE_SECRET_KEY:?defina STRIPE_SECRET_KEY}"
+      STRIPE_PRICE_ID: "${STRIPE_PRICE_ID:?defina STRIPE_PRICE_ID}"
+      STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:?defina STRIPE_WEBHOOK_SECRET}"
+      STRIPE_CONNECT_WEBHOOK_SECRET: "${STRIPE_CONNECT_WEBHOOK_SECRET:?defina STRIPE_CONNECT_WEBHOOK_SECRET}"
+      APP_URL: https://${DOMAIN}
+      ONBOARDING_URL: https://${DOMAIN}/assinar
+    ports: !reset []
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

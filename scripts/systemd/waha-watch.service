@@ -6,4 +6,5 @@ Requires=docker.service
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/poolfluxdata
+Environment=WAHA_PROD=1
 ExecStart=/opt/poolfluxdata/scripts/waha-ops.sh watch

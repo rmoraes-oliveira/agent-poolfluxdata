@@ -1,0 +1,21 @@
+# Proxy reverso com HTTPS automático (Let's Encrypt). Só o site/onboarding fica
+# público: o webhook do WAHA e os demais serviços ficam dentro da rede Docker.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Landing, /assinar, /tutorial, páginas legais e as rotas /api/* (inclui
+	# os webhooks do Stripe: /api/stripe/webhook e /api/stripe/connect/webhook).
+	reverse_proxy onboarding:3001
+}

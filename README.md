@@ -526,6 +526,45 @@ insert into piscinas (tenant_id, cliente_id, apelido)
 O fluxo real (recomendado) é acessar `/assinar` e passar pelo onboarding
 completo — ver seção abaixo.
 
+## Produção (servidor com HTTPS)
+
+`docker-compose.prod.yml` é uma sobreposição do compose base para um servidor
+real. O que muda: só o **Caddy** publica portas (80/443, HTTPS automático via
+Let's Encrypt); Postgres, Redis, RabbitMQ, Garage, webhook e onboarding ficam
+só na rede interna; o dashboard do WAHA e a UI do RabbitMQ escutam apenas em
+`127.0.0.1`; nenhuma senha ou chave padrão de dev (variável ausente => o
+compose se recusa a subir); modo de teste manual desligado; logs com rotação.
+
+Requisitos: VPS Linux **x86_64** (o WAHA só tem build amd64 estável), 4 GB de
+RAM, Docker com Compose >= 2.24, um domínio com registro A apontando para o
+servidor e as portas 80 e 443 liberadas.
+
+```bash
+git clone <repo> /opt/poolfluxdata && cd /opt/poolfluxdata
+scripts/prod-init.sh                 # cria .env.prod com os segredos de infraestrutura
+nano .env.prod                       # DOMAIN, ACME_EMAIL, OpenAI, Groq, Stripe
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml \
+  exec onboarding npx node-pg-migrate -j sql up      # cria/atualiza o banco
+```
+
+Depois do primeiro `up`:
+
+1. **Stripe**: crie o preço de R$ 99,90/mês (`STRIPE_PRICE_ID`) e dois
+   webhooks apontando para `https://DOMAIN/api/stripe/webhook` e
+   `https://DOMAIN/api/stripe/connect/webhook`, copiando os `whsec_...` para o
+   `.env.prod`.
+2. **WhatsApp**: o dashboard do WAHA não é público. Abra um túnel e escaneie o
+   QR code: `ssh -L 3000:localhost:3000 usuario@servidor` e acesse
+   `http://localhost:3000/dashboard` (usuário/senha do `.env.prod`).
+3. Instale os timers do WAHA (seção abaixo).
+4. Atualizações do projeto: `git pull` e o mesmo `up -d --build`, seguido do
+   comando de migrations.
+
+O `.env.prod` guarda segredos: fica fora do git (`.gitignore`) e com permissão
+600. **Backups ainda não estão automatizados**: faça cópia periódica dos
+volumes `pgdata` (use `pg_dump`) e `garage_data`.
+
 ## Atualização automática do WAHA
 
 O WAHA é a ponte com o WhatsApp: se ele ficar parado, o assistente não recebe

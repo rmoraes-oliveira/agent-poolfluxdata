@@ -17,9 +17,18 @@
 # do README.
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 COMPOSE_FILE="${COMPOSE_FILE:-$ROOT/docker-compose.yml}"
-ENV_FILE="${ENV_FILE:-$ROOT/.env}"
+# Em produção (WAHA_PROD=1, definido nas unidades systemd) usa a sobreposição
+# docker-compose.prod.yml e o .env.prod: sem isso o container seria recriado
+# com as chaves de desenvolvimento e a porta 3000 exposta.
+PROD_FILE="${WAHA_PROD_COMPOSE:-$ROOT/docker-compose.prod.yml}"
+PROD_ENV="${WAHA_PROD_ENV:-$ROOT/.env.prod}"
+if [ "${WAHA_PROD:-0}" = 1 ]; then
+  ENV_FILE="${ENV_FILE:-$PROD_ENV}"
+else
+  ENV_FILE="${ENV_FILE:-$ROOT/.env}"
+fi
 SERVICE="${WAHA_SERVICE:-waha}"
 IMAGE_REPO="${WAHA_IMAGE_REPO:-devlikeapro/waha}"
 PLATFORM="${WAHA_PLATFORM:-linux/amd64}"      # o compose fixa amd64
@@ -36,7 +45,13 @@ envval() { [ -f "$ENV_FILE" ] && grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= 
 API_KEY="${WAHA_API_KEY:-$(envval WAHA_API_KEY)}"; API_KEY="${API_KEY:-dev-local-key}"
 SLACK_URL="${SLACK_WEBHOOK_URL:-$(envval SLACK_WEBHOOK_URL)}"
 
-dc() { docker compose -f "$COMPOSE_FILE" "$@"; }
+dc() {
+  if [ "${WAHA_PROD:-0}" = 1 ]; then
+    docker compose --env-file "$PROD_ENV" -f "$COMPOSE_FILE" -f "$PROD_FILE" "$@"
+  else
+    docker compose -f "$COMPOSE_FILE" "$@"
+  fi
+}
 log() { printf '%s [waha-ops] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 
 # notify <chave-de-dedup|-> <mensagem>: log + Slack (no máx. 1x/hora por chave).
