@@ -22,7 +22,8 @@ export async function POST(req: NextRequest) {
     await client.query("begin");
 
     const { rows } = await client.query(
-      `select id, code_hash, nome, attempts, expires_at, confirmed_at
+      `select id, code_hash, nome, attempts, expires_at, confirmed_at,
+              terms_version, terms_accepted_at, accept_ip, accept_user_agent
        from onboarding_otps
        where whatsapp_id = $1
        order by created_at desc
@@ -76,6 +77,22 @@ export async function POST(req: NextRequest) {
        values ($1, $2, now())`,
       [tenantId, whatsappId]
     );
+
+    if (otp.terms_version && otp.terms_accepted_at) {
+      await client.query(
+        `insert into terms_acceptances
+           (tenant_id, whatsapp_id, terms_version, accepted_at, ip, user_agent)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [
+          tenantId,
+          whatsappId,
+          otp.terms_version,
+          otp.terms_accepted_at,
+          otp.accept_ip,
+          otp.accept_user_agent,
+        ]
+      );
+    }
 
     await client.query("commit");
 

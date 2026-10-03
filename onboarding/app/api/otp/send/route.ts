@@ -1,6 +1,7 @@
 import { randomInt, createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { LEGAL_VERSION } from "@/lib/legal";
 import { sendWhatsappText, toWhatsappId } from "@/lib/waha";
 
 const OTP_TTL_MINUTES = 10;
@@ -17,10 +18,17 @@ function hashCode(code: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const { nome, telefone } = await req.json();
+  const { nome, telefone, acceptTerms } = await req.json();
 
   if (!nome?.trim() || !telefone?.trim()) {
     return NextResponse.json({ error: "nome e telefone são obrigatórios" }, { status: 400 });
+  }
+
+  if (acceptTerms !== true) {
+    return NextResponse.json(
+      { error: "é necessário aceitar os Termos de Uso e a Política de Privacidade" },
+      { status: 400 }
+    );
   }
 
   const whatsappId = toWhatsappId(telefone);
@@ -57,9 +65,20 @@ export async function POST(req: NextRequest) {
   const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60_000);
 
   await pool.query(
-    `insert into onboarding_otps (whatsapp_id, code_hash, nome, expires_at)
-     values ($1, $2, $3, $4)`,
-    [whatsappId, hashCode(code), nome.trim(), expiresAt]
+    `insert into onboarding_otps
+       (whatsapp_id, code_hash, nome, expires_at,
+        terms_version, terms_accepted_at, accept_ip, accept_user_agent)
+     values ($1, $2, $3, $4, $5, now(), $6, $7)`,
+    [
+      whatsappId,
+      hashCode(code),
+      nome.trim(),
+      expiresAt,
+      LEGAL_VERSION,
+      // Atrás do proxy reverso o IP real vem em x-forwarded-for (primeiro valor).
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
+      req.headers.get("user-agent")?.slice(0, 300) || null,
+    ]
   );
 
   await sendWhatsappText(
