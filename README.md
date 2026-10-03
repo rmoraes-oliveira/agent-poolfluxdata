@@ -526,6 +526,45 @@ insert into piscinas (tenant_id, cliente_id, apelido)
 O fluxo real (recomendado) é acessar `/assinar` e passar pelo onboarding
 completo — ver seção abaixo.
 
+## Atualização automática do WAHA
+
+O WAHA é a ponte com o WhatsApp: se ele ficar parado, o assistente não recebe
+nem responde mensagens. `scripts/waha-ops.sh` cuida disso sem intervenção.
+
+- **`update`** (diário, 04:00): consulta o Docker Hub pela tag `latest-AAAA.M.P`
+  mais nova, **baixa a imagem com o serviço ainda rodando**, troca a versão
+  fixada no `docker-compose.yml`, recria só o container do WAHA e espera ele
+  responder e a sessão do WhatsApp voltar a `WORKING`. Se não voltar em 3
+  minutos, **reverte sozinho** para a versão anterior e avisa.
+- **`watch`** (a cada 2 min): se o WAHA não responde em 2 verificações seguidas,
+  reinicia; se a sessão está `STOPPED`/`FAILED`, inicia; se pede QR code, só
+  avisa (exige escanear de novo no dashboard).
+- Avisos vão para o log do systemd e, se `SLACK_WEBHOOK_URL` estiver no `.env`,
+  para o Slack (no máximo 1x/hora por tipo de problema).
+- O compose define `WHATSAPP_RESTART_ALL_SESSIONS=True`: sem isso, qualquer
+  reinício do container deixaria a sessão parada.
+
+Instalação no servidor (Linux, systemd). Ajuste `/opt/poolfluxdata` nos
+arquivos `.service` para o caminho real do projeto:
+
+```bash
+sudo cp scripts/systemd/waha-*.service scripts/systemd/waha-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now waha-update.timer waha-watch.timer
+systemctl list-timers 'waha-*'          # confere os próximos disparos
+journalctl -u waha-update -u waha-watch # histórico
+```
+
+Testar sem alterar nada: `scripts/waha-ops.sh update --dry-run`. Em outro
+ambiente, as variáveis `WAHA_BASE_URL`, `WAHA_SESSION` e `WAHA_HEALTH_TIMEOUT`
+ajustam endereço, nome da sessão e prazo de espera.
+
+**Limite:** a atualização recria o container, então há uma interrupção de
+alguns segundos a poucos minutos (a sessão reconectando). Por isso roda de
+madrugada. Mensagens enviadas pelos técnicos nesse intervalo podem chegar
+atrasadas ou, em casos raros, não chegar ao assistente (não testei esse
+comportamento).
+
 ## Custo de LLM: modelo principal e comparação de alternativas
 
 O agente usa **`gpt-4.1-mini`** (via OpenAI) para chat/tool-calling —

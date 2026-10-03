@@ -1,0 +1,10 @@
+[Unit]
+Description=Atualiza o WAHA para a versão mais nova (com reversão automática)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Ajuste o caminho para onde o projeto está no servidor.
+WorkingDirectory=/opt/poolfluxdata
+ExecStart=/opt/poolfluxdata/scripts/waha-ops.sh update

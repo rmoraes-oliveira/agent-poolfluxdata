@@ -1,0 +1,12 @@
+[Unit]
+Description=Verifica atualização do WAHA toda madrugada
+
+[Timer]
+# 04:00 (horário do servidor) — baixa a imagem sem parada e só recria o
+# container se houver versão nova; fora do horário de pico dos técnicos.
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

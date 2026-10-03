@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .env
 .venv
+
+# cópias da pasta de sessões do WAHA (scripts/waha-ops.sh)
+.waha-backups/

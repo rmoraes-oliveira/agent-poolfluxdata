@@ -1,0 +1,9 @@
+[Unit]
+Description=Mantém o WAHA de pé (reinicia se cair, reinicia sessão parada)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/poolfluxdata
+ExecStart=/opt/poolfluxdata/scripts/waha-ops.sh watch

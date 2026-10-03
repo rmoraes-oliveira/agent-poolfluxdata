@@ -74,7 +74,9 @@ services:
       start_period: 10s
 
   waha:
-    image: devlikeapro/waha:latest
+    # Versão fixa (em vez de :latest) para builds reproduzíveis — atualize
+    # aqui ao subir de versão. A tag latest-<versão> é o mesmo build do latest.
+    image: devlikeapro/waha:latest-2026.9.2
     # A imagem só publica build linux/amd64 (sem arm64) — em Mac Apple
     # Silicon (M1-M4), força emulação via Rosetta/QEMU no Docker Desktop.
     # Avaliado trocar para Evolution API (tem build arm64 nativo), mas
@@ -97,6 +99,9 @@ services:
       # mensagem enviada pelo próprio WhatsApp conectado sumir sem gerar
       # webhook algum. "message.any" inclui fromMe:true também — o filtro
       # correspondente está em webhook/main.py (_is_relevant_message).
+      # Sem isto, depois de qualquer reinício/atualização do container a sessão
+      # do WhatsApp fica STOPPED até alguém iniciá-la à mão (serviço parado).
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
       WHATSAPP_HOOK_EVENTS: "message.any,message.ack,session.status"
       # webhook/main.py exige o header X-Webhook-Secret em toda chamada
       # (ver _verify_secret) — sem isso configurado aqui, o WAHA manda o
