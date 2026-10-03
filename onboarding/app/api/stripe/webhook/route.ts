@@ -19,7 +19,11 @@ Exemplos do que você pode mandar agora:
 "Registrar visita na piscina do João: pH 7.2, cloro 1.5, troquei o filtro"
 "Quais cobranças estão pendentes?"
 
-Pode mandar em texto normal, sem formato fixo — eu entendo. Bora começar? 🏊`;
+Pode mandar em texto normal ou em áudio, sem formato fixo — eu entendo.
+
+Guia completo com exemplos: ${process.env.APP_URL ?? "https://poolfluxdata.com"}/tutorial
+
+Bora começar? 🏊`;
 
 const SUSPENDED_MESSAGE = `⚠️ Não conseguimos confirmar o pagamento da sua assinatura PoolFluxData.
 

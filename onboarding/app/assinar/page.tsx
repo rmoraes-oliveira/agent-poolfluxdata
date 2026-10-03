@@ -1,162 +1,52 @@
-"use client";
+import type { Metadata } from "next";
 
-import { useState } from "react";
+import { Shell } from "../_legal/Legal";
+import SignupForm from "./SignupForm";
 
-type Step = "form" | "otp" | "redirecting";
+export const metadata: Metadata = {
+  title: "Assinar — PoolFluxData",
+  description: "Assine o assistente de WhatsApp para técnicos de piscina por R$ 99,90 por mês.",
+};
 
-export default function AssinarPage() {
-  const [step, setStep] = useState<Step>("form");
-  const [nome, setNome] = useState("");
-  const [telefone, setTelefone] = useState("");
-  const [whatsappId, setWhatsappId] = useState("");
-  const [code, setCode] = useState("");
-  const [tenantId, setTenantId] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+const INCLUDED = [
+  "Registro de visitas por texto e áudio",
+  "Agenda com visitas recorrentes",
+  "Cobranças por link de pagamento",
+  "Relatórios, dosagem e tendências",
+];
 
-  async function handleSendOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch("/api/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome, telefone }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "falha ao enviar código");
-      setWhatsappId(data.whatsappId);
-      setStep("otp");
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleVerifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch("/api/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ whatsappId, code }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "código inválido");
-      setTenantId(data.tenantId);
-      setStep("redirecting");
-      await goToCheckout(data.tenantId);
-    } catch (err: any) {
-      setError(err.message);
-      setLoading(false);
-    }
-  }
-
-  async function goToCheckout(id: string) {
-    const res = await fetch("/api/stripe/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tenantId: id }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "falha ao iniciar pagamento");
-      setStep("otp");
-      return;
-    }
-    window.location.href = data.url;
-  }
-
+export default function Assinar() {
   return (
-    <main style={{ maxWidth: 420, margin: "60px auto", padding: 24 }}>
-      <h1 style={{ fontSize: 24, marginBottom: 4 }}>PoolFluxData</h1>
-      <p style={{ color: "#555", marginBottom: 24 }}>
-        Assistente de WhatsApp para técnicos de piscina — R$ 49,90/mês
-      </p>
-
-      {error && (
-        <div style={{ background: "#fee", color: "#900", padding: 12, borderRadius: 8, marginBottom: 16 }}>
-          {error}
-        </div>
-      )}
-
-      {step === "form" && (
-        <form onSubmit={handleSendOtp}>
-          <label style={{ display: "block", marginBottom: 12 }}>
-            Nome
-            <input
-              required
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              style={inputStyle}
-              placeholder="Seu nome ou nome da empresa"
-            />
-          </label>
-          <label style={{ display: "block", marginBottom: 16 }}>
-            WhatsApp
-            <input
-              required
-              value={telefone}
-              onChange={(e) => setTelefone(e.target.value)}
-              style={inputStyle}
-              placeholder="(11) 99999-8888"
-            />
-          </label>
-          <button type="submit" disabled={loading} style={buttonStyle}>
-            {loading ? "Enviando código..." : "Receber código no WhatsApp"}
-          </button>
-        </form>
-      )}
-
-      {step === "otp" && (
-        <form onSubmit={handleVerifyOtp}>
-          <p style={{ marginBottom: 12 }}>
-            Enviamos um código de 6 dígitos para o seu WhatsApp. Digite abaixo:
-          </p>
-          <label style={{ display: "block", marginBottom: 16 }}>
-            Código
-            <input
-              required
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              style={inputStyle}
-              placeholder="123456"
-              maxLength={6}
-            />
-          </label>
-          <button type="submit" disabled={loading} style={buttonStyle}>
-            {loading ? "Confirmando..." : "Confirmar e ir para pagamento"}
-          </button>
-        </form>
-      )}
-
-      {step === "redirecting" && <p>Redirecionando para o pagamento...</p>}
-    </main>
+    <Shell>
+      <main className="signup">
+        <aside className="plan">
+          <p className="eyebrow">Plano PoolFluxData</p>
+          <h1>O assistente de WhatsApp para técnicos de piscina.</h1>
+          <div className="amount">R$ 99,90<small> /mês</small></div>
+          <ul className="checks">
+            {INCLUDED.map((t) => (
+              <li key={t}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="11" fill="currentColor" opacity=".2" />
+                  <path d="M7 12.5l3.2 3.2L17 9" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                {t}
+              </li>
+            ))}
+          </ul>
+          <div className="plan-note">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="11" rx="2" />
+              <path d="M8 10V7a4 4 0 018 0v3" />
+            </svg>
+            <span>
+              Pagamento seguro pelo Stripe. Sem fidelidade: cancele quando quiser, pelo próprio WhatsApp.
+              Quer ver como funciona antes? Veja o <a href="/tutorial">tutorial</a>.
+            </span>
+          </div>
+        </aside>
+        <SignupForm />
+      </main>
+    </Shell>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  display: "block",
-  width: "100%",
-  padding: 10,
-  marginTop: 4,
-  borderRadius: 6,
-  border: "1px solid #ccc",
-  fontSize: 16,
-  boxSizing: "border-box",
-};
-
-const buttonStyle: React.CSSProperties = {
-  width: "100%",
-  padding: 12,
-  borderRadius: 6,
-  border: "none",
-  background: "#0ea5b8",
-  color: "white",
-  fontSize: 16,
-  cursor: "pointer",
-};
