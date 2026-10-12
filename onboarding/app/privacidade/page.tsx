@@ -66,7 +66,6 @@ export default function Privacidade() {
         <li><strong>Groq</strong> — transcrição dos áudios que você envia.</li>
         <li><strong>Stripe</strong> — assinatura, cobranças e recebimento de pagamentos (Stripe Connect).</li>
         <li><strong>WhatsApp (Meta)</strong> — canal pelo qual você conversa com o assistente e pelo qual enviamos resumos e links.</li>
-        <li><strong>Provedor de hospedagem e armazenamento</strong> — <Ph>NOME DO PROVEDOR E PAÍS</Ph>.</li>
       </ul>
       <p>
         Alguns desses fornecedores estão no exterior (por exemplo, nos Estados Unidos). Nesses casos, a
