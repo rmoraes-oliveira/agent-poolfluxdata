@@ -57,6 +57,8 @@ export async function createTrial(formData: FormData): Promise<void> {
   const note = String(formData.get("nota") ?? "").trim().slice(0, 500);
   const days = Number(formData.get("dias"));
   const digits = String(formData.get("whatsapp") ?? "").replace(/\D/g, "");
+  const leadRaw = String(formData.get("leadId") ?? "");
+  const leadId = UUID.test(leadRaw) ? leadRaw : null;
 
   if (nome.length < 2 || nome.length > 120) trialError("Informe o nome do técnico.");
   if (!Number.isInteger(days) || days < 1 || days > 90) trialError("O teste deve durar de 1 a 90 dias.");
@@ -84,6 +86,13 @@ export async function createTrial(formData: FormData): Promise<void> {
        values ($1, $2, true, now())`,
       [tenantId, whatsappId]
     );
+    // Veio da lista de interessados: marca como convertido e liga ao técnico criado.
+    if (leadId) {
+      await client.query(
+        `update leads set status = 'convertido', tenant_id = $2 where id = $1`,
+        [leadId, tenantId]
+      );
+    }
     await client.query("commit");
   } catch (err) {
     await client.query("rollback");
@@ -154,3 +163,15 @@ export async function setNotifyClients(formData: FormData): Promise<void> {
   redirect(`/admin/tenants/${tenantId}`);
 }
 
+
+export async function setLeadStatus(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const id = String(formData.get("leadId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!UUID.test(id) || !["novo", "contatado", "descartado"].includes(status)) redirect("/admin/leads");
+  // 'convertido' só nasce de createTrial; aqui não se mexe em quem já virou técnico.
+  await getPool().query(`update leads set status = $2 where id = $1 and status <> 'convertido'`, [id, status]);
+  await audit("lead_status", null, `${status}`);
+  revalidatePath("/admin/leads");
+  redirect("/admin/leads");
+}

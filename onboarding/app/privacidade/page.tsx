@@ -39,6 +39,7 @@ export default function Privacidade() {
         <thead><tr><th>Categoria</th><th>Exemplos</th></tr></thead>
         <tbody>
           <tr><td>Cadastro do assinante</td><td>nome, número de WhatsApp, código de verificação (guardado apenas em forma de hash e com validade curta)</td></tr>
+          <tr><td>Pedido de teste gratuito</td><td>nome, número de WhatsApp, cidade e faixa de clientes (os dois últimos opcionais), origem do acesso, e o registro do seu consentimento para contato (versão do texto, data, IP e navegador)</td></tr>
           <tr><td>Assinatura e pagamentos</td><td>situação da assinatura e identificadores do Stripe. Dados de cartão e bancários ficam com o Stripe; não os armazenamos</td></tr>
           <tr><td>Conversas com o assistente</td><td>textos, áudios, fotos e documentos que você envia, e as respostas geradas</td></tr>
           <tr><td>Dados que você cadastra sobre seus clientes</td><td>nome, telefone, endereço, observações, dia de cobrança; piscinas (apelido, volume, tratamento, mensalidade); visitas (data, medições, observações, produtos aplicados, fotos); cobranças</td></tr>
@@ -50,6 +51,7 @@ export default function Privacidade() {
       <h2>4. Para que usamos e em que base legal</h2>
       <ul>
         <li><strong>Prestar o serviço contratado</strong> — registrar visitas, agendar, gerar cobranças e relatórios (execução de contrato, art. 7º, V).</li>
+        <li><strong>Entrar em contato sobre o teste gratuito que você pediu</strong>, pelo WhatsApp (consentimento, art. 7º, I; você pode retirá-lo a qualquer momento pelo e-mail abaixo).</li>
         <li><strong>Verificar sua identidade</strong> pelo código enviado ao WhatsApp e <strong>prevenir fraudes e abusos</strong> (legítimo interesse, art. 7º, IX).</li>
         <li><strong>Cobrar a assinatura e cumprir obrigações fiscais e legais</strong> (execução de contrato e obrigação legal, art. 7º, II e V).</li>
         <li><strong>Melhorar a segurança e a estabilidade</strong> do serviço (legítimo interesse).</li>

@@ -79,6 +79,7 @@ export default function Landing() {
           </p>
           <div className="cta-row">
             <a href={CTA} className="btn btn-primary">Assinar por R$ 99,90/mês</a>
+            <a href="/teste" className="btn btn-ghost">Quero testar grátis</a>
             <a href="#como-funciona" className="btn btn-ghost">Ver como funciona ›</a>
           </div>
           <p className="price-note">Sem fidelidade. Cancele quando quiser.</p>

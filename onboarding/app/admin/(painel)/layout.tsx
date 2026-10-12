@@ -12,6 +12,7 @@ export default async function PainelLayout({ children }: { children: React.React
       <nav className="bar">
         <span className="brand">PoolFlux · Admin</span>
         <Link href="/admin">Técnicos</Link>
+        <Link href="/admin/leads">Interessados</Link>
         <Link href="/admin/testes">Testes</Link>
         <Link href="/admin/trials/new">Novo acesso de teste</Link>
         <Link href="/admin/auditoria">Auditoria</Link>
