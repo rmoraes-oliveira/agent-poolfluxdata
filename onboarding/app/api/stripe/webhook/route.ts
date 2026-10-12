@@ -1,29 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getPool } from "@/lib/db";
+import { markCobrancaPaid } from "@/lib/cobranca";
+import { CONVERTED_MESSAGE, WELCOME_MESSAGE } from "@/lib/messages";
 import { sendWhatsappText } from "@/lib/waha";
 import { stripe } from "@/lib/stripe";
+import { isConvertibleTrial } from "@/lib/trial";
 
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET!;
-
-const WELCOME_MESSAGE = `🎉 Cadastro confirmado! Seu PoolFluxData já está ativo.
-
-Você já pode falar comigo por aqui para:
-• 📋 Cadastrar clientes e piscinas
-• 🧪 Registrar uma visita (pH, cloro, produtos usados)
-• 💰 Consultar cobranças pendentes
-• 📊 Ver o consumo de produtos de um cliente
-
-Exemplos do que você pode mandar agora:
-"Cadastrar cliente João Silva, telefone 11999998888"
-"Registrar visita na piscina do João: pH 7.2, cloro 1.5, troquei o filtro"
-"Quais cobranças estão pendentes?"
-
-Pode mandar em texto normal ou em áudio, sem formato fixo — eu entendo.
-
-Guia completo com exemplos: ${process.env.APP_URL ?? "https://poolfluxdata.com"}/tutorial
-
-Bora começar? 🏊`;
 
 const SUSPENDED_MESSAGE = `⚠️ Não conseguimos confirmar o pagamento da sua assinatura PoolFluxData.
 
@@ -95,23 +79,37 @@ async function activateTenant(tenantId: string, stripeCustomerId: string, stripe
   try {
     await client.query("begin");
 
-    const { rows } = await client.query(
-      `update tenants
-       set status = 'ativo',
-           stripe_customer_id = $2,
-           stripe_subscription_id = $3,
-           activated_at = now()
-       where id = $1 and status = 'pending_payment'
-       returning id`,
-      [tenantId, stripeCustomerId, stripeSubscriptionId]
+    // Trava a linha para decidir com o estado atual: dois eventos do mesmo pagamento (ou
+    // um evento tardio) não podem ativar nem avisar duas vezes.
+    const { rows: current } = await client.query(
+      "select plano, status from tenants where id = $1 for update",
+      [tenantId]
     );
+    const tenant = current[0];
 
-    if (rows.length === 0) {
-      // Idempotência: já ativado por um evento anterior, ou tenant em
-      // status inesperado. Não é erro — apenas não repetimos a ativação.
+    // Cadastro novo (pending_payment) ou teste que está sendo convertido (ativo ou já
+    // vencido). Qualquer outro caso é idempotência: já ativado por um evento anterior, ou
+    // tenant em status inesperado. Não é erro: apenas não repetimos a ativação.
+    const isConversion = tenant ? isConvertibleTrial(tenant) : false;
+    if (!tenant || (tenant.status !== "pending_payment" && !isConversion)) {
       await client.query("rollback");
       return false;
     }
+
+    // Na conversão o tenant é o mesmo (clientes, piscinas e histórico ficam): só sai do
+    // plano 'trial' e ganha os ids do Stripe.
+    await client.query(
+      `update tenants
+       set status = 'ativo',
+           plano = case when plano = 'trial' then 'basico' else plano end,
+           trial_ends_at = null,
+           trial_converted_at = case when $4 then now() else trial_converted_at end,
+           stripe_customer_id = $2,
+           stripe_subscription_id = $3,
+           activated_at = now()
+       where id = $1`,
+      [tenantId, stripeCustomerId, stripeSubscriptionId, isConversion]
+    );
 
     const { rows: phoneRows } = await client.query(
       "select whatsapp_id from tenant_phones where tenant_id = $1 and is_primary = true limit 1",
@@ -122,7 +120,7 @@ async function activateTenant(tenantId: string, stripeCustomerId: string, stripe
 
     const whatsappId = phoneRows[0]?.whatsapp_id;
     if (whatsappId) {
-      await sendWhatsappText(whatsappId, WELCOME_MESSAGE);
+      await sendWhatsappText(whatsappId, isConversion ? CONVERTED_MESSAGE : WELCOME_MESSAGE);
     }
     return true;
   } catch (err) {
@@ -147,6 +145,19 @@ export async function POST(req: NextRequest) {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
+
+      // Cobrança de cliente final (link enviado pelo técnico): o metadata também traz
+      // tenant_id, mas isto NÃO é pagamento de assinatura. Sem este desvio, o evento caía na
+      // ativação abaixo e converteria um técnico em teste que nunca assinou.
+      if (session.metadata?.cobranca_id) {
+        await markCobrancaPaid(session.metadata.cobranca_id);
+        break;
+      }
+      // Só o checkout de assinatura ativa um tenant.
+      if (session.mode !== "subscription" || !session.subscription || !session.customer) {
+        break;
+      }
+
       const tenantId = session.metadata?.tenant_id ?? session.client_reference_id;
 
       if (!tenantId) {

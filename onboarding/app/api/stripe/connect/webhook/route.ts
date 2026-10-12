@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getPool } from "@/lib/db";
+import { markCobrancaPaid } from "@/lib/cobranca";
 import { sendWhatsappText } from "@/lib/waha";
 import { stripe } from "@/lib/stripe";
 
@@ -13,48 +14,6 @@ const STRIPE_CONNECT_WEBHOOK_SECRET = process.env.STRIPE_CONNECT_WEBHOOK_SECRET!
 const CONNECT_READY_MESSAGE = `✅ Seus dados de pagamento foram confirmados! Agora você já pode gerar cobranças para seus clientes direto pelo WhatsApp — é só pedir "gerar cobrança para [cliente]".`;
 
 export const runtime = "nodejs";
-
-async function markCobrancaPaid(cobrancaId: string) {
-  const pool = getPool();
-  const client = await pool.connect();
-  try {
-    await client.query("begin");
-
-    // Idempotente: só atualiza + avisa se ainda estava pendente.
-    const { rows } = await client.query(
-      `update charges
-       set status = 'paid', paid_at = now()
-       where id = $1 and status = 'pending'
-       returning tenant_id, amount`,
-      [cobrancaId]
-    );
-
-    if (rows.length === 0) {
-      await client.query("rollback");
-      return;
-    }
-
-    const { tenant_id: tenantId, amount } = rows[0];
-    const { rows: phoneRows } = await client.query(
-      "select whatsapp_id from tenant_phones where tenant_id = $1 and is_primary = true limit 1",
-      [tenantId]
-    );
-
-    await client.query("commit");
-
-    if (phoneRows[0]?.whatsapp_id) {
-      await sendWhatsappText(
-        phoneRows[0].whatsapp_id,
-        `💰 Cobrança de R$ ${Number(amount).toFixed(2)} foi paga pelo cliente!`
-      );
-    }
-  } catch (err) {
-    await client.query("rollback");
-    throw err;
-  } finally {
-    client.release();
-  }
-}
 
 async function markConnectReady(stripeAccountId: string) {
   const pool = getPool();

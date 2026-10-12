@@ -2,6 +2,7 @@ import { randomInt, createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { LEGAL_VERSION } from "@/lib/legal";
+import { isConvertibleTrial } from "@/lib/trial";
 import { sendWhatsappText, toWhatsappId } from "@/lib/waha";
 
 const OTP_TTL_MINUTES = 10;
@@ -35,10 +36,15 @@ export async function POST(req: NextRequest) {
   const pool = getPool();
 
   const { rows: existing } = await pool.query(
-    "select tenant_id from tenant_phones where whatsapp_id = $1",
+    `select t.plano, t.status
+     from tenant_phones tp join tenants t on t.id = tp.tenant_id
+     where tp.whatsapp_id = $1`,
     [whatsappId]
   );
-  if (existing.length > 0) {
+  // Número de um técnico em teste: segue o fluxo (o código prova que o número é dele) e o
+  // pagamento converte o teste em assinatura. Qualquer outra conta existente é recusada.
+  const conversion = existing.length > 0 && isConvertibleTrial(existing[0]);
+  if (existing.length > 0 && !conversion) {
     return NextResponse.json(
       { error: "este número já está associado a uma conta" },
       { status: 409 }
@@ -86,5 +92,5 @@ export async function POST(req: NextRequest) {
     `Seu código de confirmação PoolFluxData é: ${code}\n\nVálido por ${OTP_TTL_MINUTES} minutos.`
   );
 
-  return NextResponse.json({ status: "sent", whatsappId });
+  return NextResponse.json({ status: "sent", whatsappId, conversion });
 }

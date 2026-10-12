@@ -28,6 +28,8 @@ export default function SignupForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  // Número de um técnico em teste: o pagamento converte o teste em assinatura (mesma conta).
+  const [conversion, setConversion] = useState(false);
 
   // Volta do Stripe sem concluir o pagamento (cancel_url): a conta já foi
   // verificada, então basta retomar o checkout.
@@ -61,6 +63,7 @@ export default function SignupForm() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "falha ao enviar código");
       setWhatsappId(data.whatsappId);
+      setConversion(Boolean(data.conversion));
       setCode("");
       setCooldown(RESEND_SECONDS);
       setStep("otp");
@@ -177,6 +180,12 @@ export default function SignupForm() {
           <p className="sub">
             Enviamos um código de 6 dígitos para o WhatsApp <strong>{telefone}</strong>. Ele vale por 10 minutos.
           </p>
+          {conversion && (
+            <p className="sub">
+              Encontramos o seu <strong>acesso de teste</strong>. Ao assinar, você continua com os
+              mesmos clientes, piscinas e visitas.
+            </p>
+          )}
           <label className="field">
             <span className="sr-only" style={{ position: "absolute", left: -9999 }}>Código de 6 dígitos</span>
             <input

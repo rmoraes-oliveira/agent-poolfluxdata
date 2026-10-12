@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { isConvertibleTrial } from "@/lib/trial";
 
 const MAX_ATTEMPTS = 5;
 
@@ -64,19 +65,43 @@ export async function POST(req: NextRequest) {
       [otp.id]
     );
 
-    const { rows: tenantRows } = await client.query(
-      `insert into tenants (nome, status)
-       values ($1, 'pending_payment')
-       returning id`,
-      [otp.nome]
+    // Técnico em teste: não cria outro tenant. O código acabou de provar que o número é
+    // dele, e o pagamento (webhook do Stripe) converte este mesmo tenant, mantendo clientes,
+    // piscinas e histórico. A linha é travada (for update) para o estado não mudar no meio.
+    const { rows: existingRows } = await client.query(
+      `select t.id, t.plano, t.status
+       from tenant_phones tp join tenants t on t.id = tp.tenant_id
+       where tp.whatsapp_id = $1
+       for update of t`,
+      [whatsappId]
     );
-    const tenantId = tenantRows[0].id;
+    const conversion = existingRows.length > 0 && isConvertibleTrial(existingRows[0]);
+    if (existingRows.length > 0 && !conversion) {
+      await client.query("rollback");
+      return NextResponse.json(
+        { error: "este número já está associado a uma conta" },
+        { status: 409 }
+      );
+    }
 
-    await client.query(
-      `insert into tenant_phones (tenant_id, whatsapp_id, verified_at)
-       values ($1, $2, now())`,
-      [tenantId, whatsappId]
-    );
+    let tenantId: string;
+    if (conversion) {
+      tenantId = existingRows[0].id;
+    } else {
+      const { rows: tenantRows } = await client.query(
+        `insert into tenants (nome, status)
+         values ($1, 'pending_payment')
+         returning id`,
+        [otp.nome]
+      );
+      tenantId = tenantRows[0].id;
+
+      await client.query(
+        `insert into tenant_phones (tenant_id, whatsapp_id, verified_at)
+         values ($1, $2, now())`,
+        [tenantId, whatsappId]
+      );
+    }
 
     if (otp.terms_version && otp.terms_accepted_at) {
       await client.query(
@@ -96,7 +121,7 @@ export async function POST(req: NextRequest) {
 
     await client.query("commit");
 
-    return NextResponse.json({ status: "verified", tenantId });
+    return NextResponse.json({ status: "verified", tenantId, conversion });
   } catch (err) {
     await client.query("rollback");
     throw err;

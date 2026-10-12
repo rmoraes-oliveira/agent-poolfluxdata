@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { stripe, STRIPE_PRICE_ID } from "@/lib/stripe";
+import { isConvertibleTrial } from "@/lib/trial";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:3001";
 
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest) {
 
   const pool = getPool();
   const { rows } = await pool.query(
-    "select id, nome, status from tenants where id = $1",
+    "select id, nome, plano, status from tenants where id = $1",
     [tenantId]
   );
   const tenant = rows[0];
@@ -21,7 +22,8 @@ export async function POST(req: NextRequest) {
   if (!tenant) {
     return NextResponse.json({ error: "tenant não encontrado" }, { status: 404 });
   }
-  if (tenant.status !== "pending_payment") {
+  // pending_payment: cadastro novo. Teste (ativo ou já vencido): conversão em assinatura.
+  if (tenant.status !== "pending_payment" && !isConvertibleTrial(tenant)) {
     return NextResponse.json(
       { error: `tenant em status inesperado: ${tenant.status}` },
       { status: 409 }

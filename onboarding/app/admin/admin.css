@@ -1,0 +1,35 @@
+.adm { max-width: 1280px; margin: 0 auto; padding: 20px 24px 64px; color: #12202b; font-size: 14px; }
+.adm h1 { font-size: 22px; margin: 18px 0 14px; }
+.adm h2 { font-size: 16px; margin: 28px 0 10px; }
+.adm a { color: #0b6e99; text-decoration: none; }
+.adm a:hover { text-decoration: underline; }
+.adm .bar { display: flex; align-items: center; gap: 18px; padding-bottom: 12px; border-bottom: 1px solid #d5dde3; }
+.adm .bar .brand { font-weight: 700; margin-right: auto; }
+.adm .bar form { margin: 0; }
+.adm .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.adm .card { background: #fff; border: 1px solid #d5dde3; border-radius: 10px; padding: 12px 14px; }
+.adm .card .k { font-size: 12px; color: #5b6b78; }
+.adm .card .v { font-size: 22px; font-weight: 700; margin-top: 2px; }
+.adm .card .s { font-size: 12px; color: #5b6b78; margin-top: 2px; }
+.adm .tablewrap { overflow-x: auto; background: #fff; border: 1px solid #d5dde3; border-radius: 10px; }
+.adm table { border-collapse: collapse; width: 100%; white-space: nowrap; }
+.adm th, .adm td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #edf1f4; }
+.adm th { font-size: 12px; color: #5b6b78; font-weight: 600; background: #f8fafb; }
+.adm td.n, .adm th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.adm tr:last-child td { border-bottom: 0; }
+.adm .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: #e7eef2; }
+.adm .tag.ativo { background: #dff3e4; color: #1d6b34; }
+.adm .tag.trial { background: #fff1d6; color: #8a5a00; }
+.adm .tag.suspenso, .adm .tag.cancelado { background: #fde0e0; color: #9a1f1f; }
+.adm .btn { background: #0b6e99; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+.adm .btn.ghost { background: #e7eef2; color: #12202b; }
+.adm .btn.danger { background: #b3261e; }
+.adm form.stack { display: grid; gap: 12px; max-width: 460px; background: #fff; border: 1px solid #d5dde3; border-radius: 10px; padding: 18px; }
+.adm label { display: grid; gap: 4px; font-size: 13px; color: #34444f; }
+.adm input, .adm textarea { font: inherit; padding: 8px 10px; border: 1px solid #b8c4cc; border-radius: 8px; }
+.adm .msg { padding: 10px 12px; border-radius: 8px; margin: 12px 0; background: #e7eef2; }
+.adm .msg.err { background: #fde0e0; color: #9a1f1f; }
+.adm .msg.ok { background: #dff3e4; color: #1d6b34; }
+.adm .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.adm .muted { color: #5b6b78; }
+.adm .bar-cell { display: inline-block; height: 8px; background: #0b6e99; border-radius: 4px; vertical-align: middle; min-width: 1px; }
