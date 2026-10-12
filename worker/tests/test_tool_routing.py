@@ -20,6 +20,14 @@ CASES = [
     # billing / client_pool
     ("quanto ainda falta eu receber dos clientes?", "billing"),
     ("quais cobranças tão pendentes?", "billing"),
+    ("quero que o assistente avise meus clientes automaticamente", "client_pool"),
+    ("liga as notificações para os meus clientes", "client_pool"),
+    ("me mostra a ficha da Maria Souza", "client_pool"),
+    ("desfaz a última ação", "history"),
+    ("errei, foi sem querer", "history"),
+    ("o que você registrou hoje?", "history"),
+    ("a maria pagou 280 no pix", "billing"),
+    ("recebi da ana em dinheiro", "billing"),
     ("muda a mensalidade da piscina da Maria para 299 reais", "client_pool"),
     # ambiguous or unmatched -> all tools (safe fallback)
     ("usei 2kg de cloro na piscina do joão, registra", None),

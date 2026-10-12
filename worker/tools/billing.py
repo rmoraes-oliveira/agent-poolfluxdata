@@ -5,7 +5,16 @@ import asyncpg
 import httpx
 from agno.run.base import RunContext
 
-from billing import APP_URL, create_charge_and_generate_link
+from billing import (
+    APP_URL,
+    HISTORY_WARNING_FACTOR,
+    create_charge_and_generate_link,
+    expire_payment_link,
+    normalize_payment_method,
+    validate_charge_amount,
+)
+from client_messaging import guarded_client_send, notifications_enabled, payment_link_message
+from confirmation import require_confirmation
 
 from ._shared import (
     _next_billing_date,
@@ -18,10 +27,7 @@ ONBOARDING_INTERNAL_URL = os.environ.get("ONBOARDING_INTERNAL_URL", "http://onbo
 
 
 async def manage_subscription(run_context: RunContext) -> dict:
-    """Generates a link for the technician to manage their own
-    PoolFluxData subscription (change card, view invoices, cancel). Use
-    when the technician asks to see/change/cancel the subscription,
-    change payment method, or ask for the invoice/receipt."""
+    """Link for the technician to manage their own PoolFluxData subscription (change card, invoices, cancel)."""
     tenant_id: str = run_context.dependencies["tenant_id"]
 
     async with httpx.AsyncClient(base_url=ONBOARDING_INTERNAL_URL) as client:
@@ -36,10 +42,7 @@ async def manage_subscription(run_context: RunContext) -> dict:
 
 
 async def connect_payments(run_context: RunContext) -> dict:
-    """Generates a link for the technician to set up receiving payments from
-    final clients (Stripe Connect). Use when they ask how to receive payment,
-    or before charge_client if receiving isn't set up. Stripe approval
-    arrives later via WhatsApp."""
+    """Link to set up receiving payments from final clients (Stripe Connect). Use when they ask how to receive payment, or before charge_client if receiving isn't set up. Stripe approval arrives later via WhatsApp."""
     tenant_id: str = run_context.dependencies["tenant_id"]
 
     # 30s (not 15s) because this endpoint calls the real Stripe API to
@@ -67,12 +70,7 @@ async def charge_client(
     due_date: str | None = None,
     pool_id: str | None = None,
 ) -> dict:
-    """Generates a charge for a final client (real money — payment link on the
-    technician's Connect account). Use connect_payments first if receiving
-    isn't set up. client_name must be the name as mentioned NOW (not copied
-    from history) — validated against client_id. due_date optional: falls
-    back to the client's billing_day. On success, offer
-    send_payment_link_to_client (with its own confirmation)."""
+    """Generates a charge for a final client (real money; payment link on the technician's Connect account). connect_payments first if receiving isn't set up. client_name = name as mentioned NOW, validated against client_id. due_date optional (defaults to the client's billing_day). On success, offer send_payment_link_to_client."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     tenant_id: str = run_context.dependencies["tenant_id"]
 
@@ -95,10 +93,36 @@ async def charge_client(
             )
         }
 
+    amount, amount_error = validate_charge_amount(amount)
+    if amount_error:
+        return {"error": amount_error}
+
     due_date_parsed = _parse_flexible_date(due_date)
     due_date_final = due_date_parsed.date() if due_date_parsed else None
     if due_date_final is None and client_row["billing_day"] is not None:
         due_date_final = _next_billing_date(client_row["billing_day"])
+
+    summary = f"Gerar uma cobrança de R$ {amount:.2f} para {client_row['name']}"
+    if due_date_final:
+        summary += f", vencimento {due_date_final.strftime('%d/%m/%Y')}"
+    summary += "."
+    highest_before = await conn.fetchval(
+        "select max(amount) from charges where client_id = $1 and status <> 'cancelled'",
+        client_id,
+    )
+    if highest_before and amount > float(highest_before) * HISTORY_WARNING_FACTOR:
+        summary += (
+            f" ⚠️ Atenção: é bem mais que a maior cobrança anterior desse "
+            f"cliente (R$ {float(highest_before):.2f})."
+        )
+    pending = await require_confirmation(
+        run_context,
+        "charge_client",
+        {"client_id": client_id, "amount": amount, "due_date": due_date, "pool_id": pool_id},
+        summary,
+    )
+    if pending:
+        return pending
 
     return await create_charge_and_generate_link(
         conn, tenant_id, client_id, client_row["name"], amount,
@@ -107,11 +131,94 @@ async def charge_client(
     )
 
 
+async def mark_charge_paid(
+    client_name: str,
+    payment_method: str,
+    run_context: RunContext,
+    charge_id: str | None = None,
+) -> dict:
+    """Marks a charge PAID when the final client paid outside the payment link (pix, dinheiro, transferencia, cartao, outro). client_name as mentioned NOW; payment_method: ask if not said. If the client has several open charges the result lists them: ask which, then call again with charge_id. Also disables the payment link."""
+    conn: asyncpg.Connection = run_context.dependencies["conn"]
+
+    method = normalize_payment_method(payment_method)
+    if method is None:
+        return {
+            "error": (
+                f"forma de pagamento '{payment_method}' não reconhecida — pergunte ao "
+                "técnico: pix, dinheiro, transferência, cartão ou outro"
+            )
+        }
+
+    rows = await conn.fetch(
+        """select c.id, c.amount, c.due_date, c.status, cl.name as client
+           from charges c join clients cl on cl.id = c.client_id
+           where c.status in ('pending', 'overdue')
+             and ($1::uuid is null or c.id = $1)
+             and ($1::uuid is not null or cl.name ilike $2)
+           order by c.due_date nulls last
+           limit 10""",
+        charge_id, f"%{client_name}%",
+    )
+    if not rows:
+        return {"error": f"não há cobrança em aberto para '{client_name}'"}
+    if len(rows) > 1:
+        return {
+            "error": "mais de uma cobrança em aberto — pergunte ao técnico qual foi paga e chame de novo com charge_id",
+            "charges": [
+                {
+                    "charge_id": str(r["id"]),
+                    "client": r["client"],
+                    "amount": float(r["amount"]),
+                    "due_date": r["due_date"].isoformat() if r["due_date"] else None,
+                    "status": r["status"],
+                }
+                for r in rows
+            ],
+        }
+
+    charge = rows[0]
+    summary = (
+        f"Marcar como paga a cobrança de R$ {float(charge['amount']):.2f} de "
+        f"{charge['client']}"
+    )
+    if charge["due_date"]:
+        summary += f" (vencimento {charge['due_date'].strftime('%d/%m/%Y')})"
+    summary += f", recebida em {method}. O link de pagamento será desativado."
+
+    # Fingerprint pela cobrança resolvida (não pelo nome digitado): a segunda
+    # chamada, depois do "sim", tem que cair na mesma confirmação.
+    pending = await require_confirmation(
+        run_context,
+        "mark_charge_paid",
+        {"charge_id": str(charge["id"]), "payment_method": method},
+        summary,
+    )
+    if pending:
+        return pending
+
+    # Idempotente: só baixa se ainda estiver em aberto (o webhook do Stripe pode
+    # ter baixado no meio tempo).
+    updated = await conn.fetchrow(
+        """update charges set status = 'paid', paid_at = now(), payment_method = $2
+           where id = $1 and status in ('pending', 'overdue')
+           returning stripe_checkout_session_id""",
+        charge["id"], method,
+    )
+    if updated is None:
+        return {"error": "essa cobrança já foi baixada (talvez o cliente tenha pago pelo link agora)"}
+
+    link_disabled = await expire_payment_link(updated["stripe_checkout_session_id"])
+    return {
+        "paid": True,
+        "client_name": charge["client"],
+        "amount": float(charge["amount"]),
+        "payment_method": method,
+        "payment_link_disabled": link_disabled,
+    }
+
+
 async def send_payment_link_to_client(charge_id: str, run_context: RunContext) -> dict:
-    """Sends the payment link of an already generated charge to the final
-    client's own WhatsApp. Only after charge_client succeeded and the
-    technician confirmed. Errors if the client has no phone on file (then
-    the technician must pass the link along)."""
+    """Sends the payment link of an already generated charge to the client's WhatsApp, only after charge_client succeeded and the technician confirmed. Errors if the client has no phone on file."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     (send_whatsapp_message,) = run_context.dependencies["send_whatsapp_message"]
 
@@ -133,21 +240,45 @@ async def send_payment_link_to_client(charge_id: str, run_context: RunContext) -
     # Stripe Checkout URL is 200+ chars and renders badly/gets truncated
     # in some WhatsApp clients.
     short_link = f"{APP_URL}/c/{charge_id}"
-    message = (
-        f"Olá, {row['name'].split()[0]}! 🏊\n"
-        f"Você tem uma cobrança de manutenção de piscina no valor de "
-        f"R$ {row['amount']:.2f}.\n"
-        f"Pague com segurança pelo link: {short_link}"
+    message = payment_link_message(row["name"].split()[0], float(row["amount"]), short_link)
+    tenant_id: str = run_context.dependencies["tenant_id"]
+    redis = run_context.dependencies.get("redis")
+
+    # Sem as notificações ligadas, o assistente NÃO escreve para o cliente final: devolve o texto
+    # pronto para o técnico encaminhar do próprio WhatsApp. Sem confirmação, pois nada sai.
+    if not await notifications_enabled(conn, tenant_id):
+        return {
+            "sent": False, "notifications_off": True, "client_name": row["name"],
+            "message_to_forward": message,
+        }
+
+    pending = await require_confirmation(
+        run_context,
+        "send_payment_link_to_client",
+        {"charge_id": charge_id},
+        f"Enviar o link de pagamento de R$ {float(row['amount']):.2f} "
+        f"para o WhatsApp de {row['name']}.",
     )
-    await send_whatsapp_message(client_whatsapp_id, message)
+    if pending:
+        return pending
+
+    async def _send():
+        await send_whatsapp_message(client_whatsapp_id, message)
+
+    status = await guarded_client_send(redis, conn, tenant_id, _send)
+    if status != "sent":
+        # Teto do dia ou fila de envio cheia: o técnico encaminha o texto ele mesmo.
+        return {
+            "sent": False, "reason": status, "client_name": row["name"],
+            "message_to_forward": message,
+        }
     return {"sent": True, "client_name": row["name"]}
 
 
 async def check_pending_charges(
     run_context: RunContext, client_name: str | None = None
 ) -> list[dict]:
-    """Lists pending AND overdue (due_date passed) charges, optionally by
-    client. Mention the overdue distinction — it's more urgent."""
+    """Lists pending AND overdue charges, optionally by client. Overdue is more urgent: say so."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     if client_name:
         rows = await conn.fetch(
@@ -173,9 +304,7 @@ async def products_usage_report(
     days: int = 30,
     client_name: str | None = None,
 ) -> dict:
-    """Report of product consumption and revenue received in the last N days
-    (default 30), optionally by client. Use for period summaries, product
-    spent or revenue questions."""
+    """Product consumption and revenue received in the last N days (default 30), optionally by client. For period summaries, product spent or revenue."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
 
     consumption_rows = await conn.fetch(
@@ -242,11 +371,7 @@ async def pool_parameter_trend(
     pool_id: str | None = None,
     visit_count: int = 5,
 ) -> dict:
-    """Shows how a pool's parameters (pH, chlorine, alkalinity) changed across
-    its last N completed visits (default 5). Pass client_name (as mentioned
-    NOW) — the pool is resolved automatically; if several match you get
-    candidates back, then repeat with pool_id. Use for trend questions over
-    time; suggest_dosage only looks at the latest reading."""
+    """How a pool's pH, chlorine and alkalinity CHANGED across its last N completed visits (default 5). Only for evolution over time (rising/falling); for the current state use suggest_dosage."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
     if resolve_error:
@@ -297,11 +422,7 @@ async def suggest_dosage(
     client_name: str | None = None,
     pool_id: str | None = None,
 ) -> dict:
-    """Suggests a product adjustment for a pool, based on the last reading and
-    the average of recent consumption. Pass client_name (as mentioned NOW) —
-    the pool is resolved automatically; if several match you get candidates
-    back, then repeat with pool_id. Use for dosage tips or when asked if the
-    pool's parameters are good."""
+    """Suggests a product adjustment from the LATEST reading and the average of recent consumption. Use for dosage tips and for "are the pool's parameters ok/good?" (current state)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
     if resolve_error:

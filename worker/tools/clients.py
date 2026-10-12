@@ -1,15 +1,18 @@
 import asyncpg
 from agno.run.base import RunContext
 
+from confirmation import require_confirmation
+from ficha import fetch_ficha, format_ficha
+
+from ._shared import resolve_client_id
+
 
 async def search_client(
     name: str,
     run_context: RunContext,
     include_inactive: bool = False,
 ) -> list[dict]:
-    """Search for a client by name (partial match, case-insensitive). By
-    default only returns active clients — pass include_inactive=true if
-    the technician explicitly asks for an old/deactivated client."""
+    """Find a client by name (partial, case-insensitive). Active only, unless include_inactive=true (the technician explicitly asks for an old/deactivated one)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     rows = await conn.fetch(
         """select id, name, phone, address, billing_day, active from clients
@@ -28,11 +31,8 @@ async def register_client(
     notes: str | None = None,
     billing_day: int | None = None,
 ) -> dict:
-    """Registers a new client (pool owner). Check search_client first to avoid
-    duplicates; register the pool afterwards.
-
-    billing_day (1-28) is the monthly charge day, shared by all the client's
-    pools. Optional; ask the technician if they want to set it now."""
+    """Registers a new client. search_client first to avoid duplicates; register the pool afterwards.
+    billing_day (1-28) is the monthly charge day for all the client's pools; optional, ask if they want to set it now."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         """insert into clients (tenant_id, name, phone, address, notes, billing_day)
@@ -52,8 +52,7 @@ async def update_client(
     notes: str | None = None,
     billing_day: int | None = None,
 ) -> dict:
-    """Updates an ACTIVE client (search_client first for the client_id). Only
-    the fields provided are changed."""
+    """Updates an ACTIVE client (search_client first for the client_id). Only the fields provided change."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         """update clients set
@@ -72,9 +71,19 @@ async def update_client(
 
 
 async def deactivate_client(client_id: str, run_context: RunContext) -> dict:
-    """Deactivates a client (history preserved; stops appearing in searches).
-    Confirm first; usually also deactivates their pools (ask)."""
+    """Deactivates a client (history kept; hidden from searches). Usually also deactivates their pools (ask)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    name = await conn.fetchval("select name from clients where id = $1", client_id)
+    if name is None:
+        return {"error": "cliente não encontrado"}
+    pending = await require_confirmation(
+        run_context,
+        "deactivate_client",
+        {"client_id": client_id},
+        f"Inativar o cliente {name} (o histórico é mantido).",
+    )
+    if pending:
+        return pending
     row = await conn.fetchrow(
         "update clients set active = false where id = $1 returning id, name",
         client_id,
@@ -85,8 +94,7 @@ async def deactivate_client(client_id: str, run_context: RunContext) -> dict:
 
 
 async def reactivate_client(client_id: str, run_context: RunContext) -> dict:
-    """Reactivates a deactivated client. Use search_client with
-    include_inactive=true to find the client_id."""
+    """Reactivates a client; find the client_id with search_client(include_inactive=true)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     row = await conn.fetchrow(
         "update clients set active = true where id = $1 returning id, name",
@@ -95,3 +103,19 @@ async def reactivate_client(client_id: str, run_context: RunContext) -> dict:
     if row is None:
         return {"error": "cliente não encontrado"}
     return {"client_id": str(row["id"]), "name": row["name"], "status": "reativado"}
+
+
+async def client_summary(
+    run_context: RunContext,
+    client_name: str | None = None,
+    client_id: str | None = None,
+) -> dict:
+    """Client file in ONE call: contact, pools, last visits with readings and trend, next visit and open charges. For "como está a Maria?", "ficha do João", "resumo da Maria". Send `ficha` to the technician exactly as returned (no need for other lookups)."""
+    conn: asyncpg.Connection = run_context.dependencies["conn"]
+    client_id, error = await resolve_client_id(conn, client_id, client_name)
+    if error:
+        return error
+    data = await fetch_ficha(conn, client_id)
+    if data is None:
+        return {"error": "cliente não encontrado"}
+    return {"ficha": format_ficha(data)}

@@ -41,12 +41,7 @@ async def schedule_visit(
     pool_id: str | None = None,
     recurrence_type: str | None = None,
 ) -> dict:
-    """Schedules a future visit. Pass client_name (as mentioned NOW) — the
-    pool is resolved automatically; if several match you get candidates
-    back, then repeat with pool_id. No lookup needed first. scheduled_date in ISO format
-    ("2026-10-15T14:00:00" or "2026-10-15" for all-day). With
-    recurrence_type ("weekly", "biweekly" or "monthly") the next occurrences
-    are generated automatically."""
+    """Schedules a future visit. No lookup needed first. scheduled_date in ISO ("2026-10-15T14:00:00", or "2026-10-15" for all-day). recurrence_type ("weekly", "biweekly" or "monthly") generates the next occurrences."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
     if resolve_error:
@@ -86,9 +81,7 @@ async def list_schedule(
     run_context: RunContext,
     days: int = 7,
 ) -> list[dict]:
-    """Lists scheduled (not yet completed) visits for the next N days
-    (default 7), ordered by date. Use so the technician knows which
-    pools to visit on each day."""
+    """Lists scheduled (not yet completed) visits for the next N days (default 7), by date."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     rows = await conn.fetch(
         """select v.id as visit_id, v.scheduled_date, pi.nickname as pool,

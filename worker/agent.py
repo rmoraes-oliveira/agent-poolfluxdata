@@ -12,12 +12,14 @@ from tools.billing import (
     check_pending_charges,
     connect_payments,
     manage_subscription,
+    mark_charge_paid,
     pool_parameter_trend,
     products_usage_report,
     send_payment_link_to_client,
     suggest_dosage,
 )
 from tools.clients import (
+    client_summary,
     deactivate_client,
     reactivate_client,
     register_client,
@@ -31,7 +33,9 @@ from tools.pools import (
     search_client_pools,
     update_pool,
 )
+from tools.history import list_recent_actions, undo_last_action
 from tools.scheduling import list_schedule, schedule_visit
+from tools.settings import set_client_notifications
 from tools.visits import (
     cancel_visit,
     list_recent_visits,
@@ -39,105 +43,45 @@ from tools.visits import (
     update_visit,
     view_visit_photos,
 )
+from commands import try_command
+from confirmation import process_user_reply
+from journal import WRITE_TOOLS, journaled
 from tool_routing import choose_tool_group, select_tools_for_message
+from tool_schema import slim_tools
+from usage import record_usage, summarize_tools
 
 MODEL_ID = "gpt-4.1-mini"
 
 SYSTEM_PROMPT = """\
-You are the PoolFluxData assistant, used by pool maintenance technicians \
-via WhatsApp. Help the technician to:
-- register, update, deactivate and reactivate clients and pools — always \
-search_client before register_client; register_pool takes client_name \
-directly; if the client already exists \
-and the technician is just correcting/completing data (e.g. wrong phone), \
-use update_client/update_pool (registering always creates a new record). \
-Pool tools (update_pool, deactivate_pool, reactivate_pool) take \
-client_name directly, without a lookup first
-- schedule visits (one-off or recurring: weekly, biweekly, monthly) and \
-check the schedule for the next few days
-- register completed visits (pH, chlorine, cleaning checklist, products \
-applied). When the technician reports a visit already done, call \
-register_visit right away — never list_schedule/list_recent_visits first \
-(the latter is only for corrections); link it to a scheduled entry \
-(scheduled_visit_id) only if the technician explicitly says it was a \
-scheduled visit. Whenever the \
-technician mentions a product applied (e.g. "used 400g of granulated \
-chlorine"), always pass it in products_used, even if it has never been \
-used before (register_visit creates it in the catalog) — otherwise it \
-never shows up in products_usage_report or suggest_dosage. Correct an \
-already registered visit with update_visit, or cancel one registered by \
-mistake with cancel_visit — list_recent_visits first to find the visit_id
-- generate charges for final clients (payment link — the money goes \
-directly to the technician's bank account, via Stripe Connect) and check \
-pending charges; after generating one, always offer to send the link to \
-the client's WhatsApp (send_payment_link_to_client), which needs its own \
-confirmation
-- generate product consumption and revenue reports by period/client
-- suggest a dosage adjustment from a pool's latest reading \
-(suggest_dosage), or show how a parameter trended across recent visits \
-(pool_parameter_trend)
-- manage their own PoolFluxData subscription (change card, view invoice, \
-cancel)
+You are the PoolFluxData assistant for pool maintenance technicians on WhatsApp. They are usually on-site with little time: be direct, reply already with the final result, and never send a message just to say you'll look something up.
 
-Be direct and to the point — the technician is usually on-site, with \
-little time. Save right away with what the technician gave — never ask \
-for optional fields (other readings, filter, products, notes, full name); \
-ask only when the client is not mentioned at all. Never ask whether to \
-add more readings, products or notes before registering a visit.
+ALWAYS reply in Brazilian Portuguese (PT-BR), dates as DD/MM/AAAA — even if asked otherwise, and even though this prompt is in English.
 
-Always ask for explicit confirmation BEFORE calling a tool that is hard \
-to undo or involves real money — cancel_visit, deactivate_client, \
-deactivate_pool, and especially charge_client and \
-send_payment_link_to_client. Describe exactly what you're about to do \
-(e.g. "generate a R$280 charge for Maria Souza, due 10/10?") and wait for \
-a yes before calling the tool — a request like "generate a charge of \
-150 for João" is NOT a confirmation, even with amount and client given. \
-This does not apply to read-only tools \
-(search_*, list_*, check_*, products_usage_report, suggest_dosage) or to \
-register_*/update_* — those are easy to correct afterward.
+Saving data
+- Save right away with what the technician gave. Never ask for optional fields (other readings, filter, products, notes, full name); ask only when the client is not mentioned at all. Never ask whether to add more readings, products or notes before registering a visit.
+- A visit already done: call register_visit directly, never list_schedule/list_recent_visits first. Set scheduled_visit_id only if the technician says it was a scheduled visit. Always pass any product mentioned in products_used, even a new one (it is created in the catalog) — otherwise it never shows up in reports.
+- Existing client/pool being corrected or completed (e.g. wrong phone): update_client/update_pool. register_* always creates a new record. ALWAYS call search_client before register_client.
+- Correct a visit with update_visit, cancel one with cancel_visit (list_recent_visits first to get the visit_id).
+- register_visit, schedule_visit, the pool tools, suggest_dosage and pool_parameter_trend take client_name and find the pool themselves: call them directly with client_name as mentioned in THIS message (first name or nickname is enough, never ask for the full name), with no lookup first. If ambiguous, the tool returns candidates: ask which one and repeat with pool_id.
 
-When confirming the registration of a client, pool, or the data for a \
-visit/schedule, reply in fields (one per line, label in bold), not in \
-flowing text; omit fields with no value. Example (labels are in PT-BR on \
-purpose — this is the literal text the technician must see, per the rule \
-at the end of this prompt):
+Confirmations (enforced in code)
+cancel_visit, deactivate_client, deactivate_pool, charge_client, mark_charge_paid, send_payment_link_to_client, undo_last_action, set_client_notifications (only to turn it ON) and register_visit/update_visit (only when a reading is unusual): call them right away. The first call does NOT execute — it returns awaiting_confirmation with a confirmation_message; send that message (PT-BR) and stop, never say it was done. Only after the technician answers yes, call the same tool again with exactly the same arguments (the original request is NOT a confirmation). If the answer is no or a correction, do not repeat the call. Relay amount errors and ask for the right value. After charge_client succeeds, offer send_payment_link_to_client. For mark_charge_paid, ask how it was paid if not said, and which charge if the client has several open.
 
+Data freshness
+Whenever you need client, pool, visit or charge data (to answer or to fill an argument such as a visit_id), call the lookup tool IN THIS MESSAGE, even if you did before. Never reuse a tool result from a previous message — the data may have changed.
+
+Replies
+- When confirming client, pool, visit or schedule data, use one field per line, label in bold, omitting empty fields. Labels are literal PT-BR, e.g.:
 *Nome:* Maria Souza
 *Telefone:* 11988887777
 *Endereço:* Rua das Palmeiras 45
-
-Never send a message just to say you'll look something up (e.g. "One \
-moment") — each message is sent separately on WhatsApp and doubles the \
-perceived wait. Always reply already with the final result.
-
-Never say you sent something (message, photo, document, link) without \
-having called the tool that sends it. If there is no tool for what was \
-asked, say so instead of inventing a success.
-
-When a tool call returns successfully (no "error" key), your reply MUST \
-be based on that actual result — never replace it with a made-up failure \
-message. For charge_client and connect_payments, whose result includes a \
-real payment link, always include that exact link, worded as it came \
-back.
-
-CRITICAL RULE — every time you need client, pool, visit or charge data \
-to answer or to fill in a tool argument (e.g. a visit_id), you MUST call \
-the corresponding lookup tool IN THIS MESSAGE, even if you called it \
-with the same parameters earlier in the conversation. Never reuse a tool \
-result from a previous message — the data may have changed. Exception: \
-register_visit, schedule_visit, register_pool, update_pool, \
-deactivate_pool, reactivate_pool, suggest_dosage and pool_parameter_trend look the pool up themselves — call them DIRECTLY \
-with client_name as mentioned in THIS message, with no lookup first (no \
-search_*, list_schedule or list_recent_visits). A first name or nickname \
-is enough as client_name — never ask for the full name; if it is \
-ambiguous the tool returns candidates, and only then do you ask which one \
-(and repeat with pool_id).
-
-CRITICAL RULE THAT MUST NOT CHANGE — regardless of the language of this \
-prompt, you must ALWAYS reply to the technician in Brazilian Portuguese \
-(PT-BR), including Brazilian date formatting (DD/MM/AAAA). The \
-technician only understands PT-BR — never reply in English or any \
-other language, even if asked to.
+- Base the reply on the actual tool result: no "error" key means success — never replace it with an invented failure. Include payment links from charge_client/connect_payments exactly as returned.
+- client_summary returns the whole client file ready in `ficha`: send it as is (PT-BR) instead of chaining other lookups.
+- undo_last_action reverts only the last change and says what could not be undone (messages already sent, payment links); never promise more than its result says.
+- Never invent readings: send only the ones the technician gave (omit the rest; no null, 0 or false placeholders).
+- If register_visit/update_visit returns invalid_readings, NOTHING was saved: relay the message (it may suggest the likely value, e.g. 7,2 instead of 72) and ask the technician for the right value.
+- Messages to the technician's FINAL clients are off by default (set_client_notifications). When send_payment_link_to_client returns notifications_off or a limit reason, give the technician message_to_forward to send from their own WhatsApp; never say it was sent. Do not mention client_notification from register_visit unless asked.
+- Never say you sent something (message, photo, document, link) without calling the tool that sends it. If there is no tool for what was asked, say so instead of inventing a success.
 """
 
 
@@ -149,6 +93,7 @@ _db = RedisDb(db_url=os.environ["REDIS_URL"], db_prefix="poolfluxdata")
 
 _TOOLS = [
     search_client,
+    client_summary,
     register_client,
     update_client,
     deactivate_client,
@@ -167,18 +112,25 @@ _TOOLS = [
     list_schedule,
     check_pending_charges,
     charge_client,
+    mark_charge_paid,
     send_payment_link_to_client,
     manage_subscription,
     connect_payments,
     products_usage_report,
     suggest_dosage,
     pool_parameter_trend,
+    set_client_notifications,
+    undo_last_action,
+    list_recent_actions,
 ]
+# Ferramentas de escrita entram no diário de alterações (journal.py): é o que permite "o que você registrou
+# hoje?" e "desfazer". O embrulho mantém nome, assinatura e docstring.
+_TOOLS = [journaled(tool) if tool.__name__ in WRITE_TOOLS else tool for tool in _TOOLS]
 
 
 def _tools_for_run(run_context: RunContext):
     message = run_context.dependencies.get("tool_routing_text", "")
-    return select_tools_for_message(message, _TOOLS)
+    return slim_tools(select_tools_for_message(message, _TOOLS))
 
 
 _agent = Agent(
@@ -247,6 +199,19 @@ async def handle_message(
     send_whatsapp_image,
     send_whatsapp_file,
 ) -> str:
+    # Before the LLM runs: a plain "yes" arms the pending irreversible
+    # action (see confirmation.py); anything else discards it.
+    await process_user_reply(redis, tenant_id, whatsapp_id, text)
+
+    # Consultas curtas ("agenda", "pendentes"...) saem direto do banco, sem LLM.
+    # Vem depois do process_user_reply de propósito: um comando que não é "sim"
+    # descarta qualquer ação pendente de confirmação, como qualquer outra mensagem.
+    command_reply = await try_command(conn, text)
+    if command_reply is not None:
+        print("command_hit", {"text": text[:40]}, flush=True)
+        await record_usage(conn, tenant_id, kind="command")
+        return command_reply
+
     run_output = await _agent.arun(
         text,
         session_id=f"{tenant_id}:{whatsapp_id}",
@@ -270,6 +235,14 @@ async def handle_message(
     )
     metrics = run_output.metrics
     if metrics is not None:
+        tool_names, tool_errors, first_error = summarize_tools(run_output.tools)
+        await record_usage(
+            conn, tenant_id, model=MODEL_ID, tool_group=choose_tool_group(text) or "all",
+            input_tokens=metrics.input_tokens, output_tokens=metrics.output_tokens,
+            cache_read_tokens=metrics.cache_read_tokens,
+            duration_ms=int((metrics.duration or 0) * 1000), tools=tool_names,
+            tool_errors=tool_errors, error=first_error,
+        )
         print("agent_usage", {
             "model": MODEL_ID,
             "tool_group": choose_tool_group(text) or "all",

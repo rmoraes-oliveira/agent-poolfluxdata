@@ -14,6 +14,8 @@ TOOL_GROUPS = {
         "update_pool",
         "deactivate_pool",
         "reactivate_pool",
+        "set_client_notifications",
+        "client_summary",
     }),
     "visits": frozenset({
         "register_visit",
@@ -24,11 +26,16 @@ TOOL_GROUPS = {
         "schedule_visit",
         "list_schedule",
     }),
+    "history": frozenset({
+        "undo_last_action",
+        "list_recent_actions",
+    }),
     "billing": frozenset({
         "search_client",
         "search_client_pools",
         "check_pending_charges",
         "charge_client",
+        "mark_charge_paid",
         "send_payment_link_to_client",
         "manage_subscription",
         "connect_payments",
@@ -47,6 +54,10 @@ _INTENT_TERMS = {
         "atualiza o cadastro", "atualize o cadastro", "inativa cliente",
         "desativa cliente", "reativa cliente", "nova piscina",
         "cadastrar piscina", "cadastra uma piscina",
+        "ficha", "resumo do cliente", "resumo da cliente", "situacao do cliente",
+        "notificacao", "notificacoes", "notificar", "mensagens automaticas",
+        "avisar os clientes", "avisar meus clientes", "avise os clientes",
+        "avise meus clientes", "avisos aos clientes", "mensagem automatica",
     ),
     "visits": (
         "visita", "visitar", "agendar", "agenda", "agendado", "agendada",
@@ -54,9 +65,14 @@ _INTENT_TERMS = {
         "observacoes", "acabei", "terminei", "troquei", "amanha", "vou na",
         "vou no",
     ),
+    "history": (
+        "desfaz", "desfazer", "desfaca", "voltar atras", "volta atras", "sem querer", "errei",
+        "o que voce registrou", "o que voce fez", "o que registrei", "ultimas acoes", "historico de acoes",
+    ),
     "billing": (
         "cobranca", "cobrancas", "pagamento", "pagar", "receber", "pendente", "atrasad",
         "vencimento", "assinatura", "cartao", "fatura", "cobrar",
+        "pagou", "paguei", "recebi", "quitou", "quitada", "baixa", "baixar",
     ),
     "analytics": (
         "relatorio", "consumo", "faturei", "faturamento", "dosagem",
