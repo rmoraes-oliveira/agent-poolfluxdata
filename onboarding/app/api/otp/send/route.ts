@@ -14,6 +14,12 @@ const OTP_TTL_MINUTES = 10;
 const RATE_LIMIT_WINDOW_MINUTES = 15;
 const RATE_LIMIT_MAX_REQUESTS = 3;
 
+// Teto global (todos os números juntos): muitos cadastros de uma vez, ou alguém girando números
+// diferentes, viram uma rajada de mensagens do mesmo número de WhatsApp, que é o que dá banimento.
+// O worker já controla o ritmo do agente; aqui o teto é contado na própria tabela, sem Redis.
+const GLOBAL_LIMIT_PER_MINUTE = 6;
+const GLOBAL_LIMIT_PER_HOUR = 60;
+
 function hashCode(code: string): string {
   return createHash("sha256").update(code).digest("hex");
 }
@@ -64,6 +70,22 @@ export async function POST(req: NextRequest) {
         error: `muitas tentativas — aguarde ${RATE_LIMIT_WINDOW_MINUTES} minutos antes de solicitar um novo código`,
       },
       { status: 429 }
+    );
+  }
+
+  const { rows: globalRows } = await pool.query(
+    `select count(*) filter (where created_at > now() - interval '1 minute')::int as minuto,
+            count(*)::int as hora
+     from onboarding_otps
+     where created_at > now() - interval '1 hour'`
+  );
+  if (
+    globalRows[0].minuto >= GLOBAL_LIMIT_PER_MINUTE ||
+    globalRows[0].hora >= GLOBAL_LIMIT_PER_HOUR
+  ) {
+    return NextResponse.json(
+      { error: "muitos pedidos no momento — tente novamente em 1 minuto" },
+      { status: 429, headers: { "Retry-After": "60" } }
     );
   }
 

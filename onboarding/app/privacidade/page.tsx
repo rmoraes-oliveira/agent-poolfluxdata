@@ -19,7 +19,7 @@ export default function Privacidade() {
       <p>
         O PoolFluxData é operado por <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>, com sede em <Ph>ENDEREÇO</Ph>.
         Para qualquer assunto sobre privacidade, fale com nosso encarregado (DPO) pelo e-mail{" "}
-        <Ph>E-MAIL DO ENCARREGADO</Ph>.
+        <a href="mailto:privacidade@poolfluxdata.com">privacidade@poolfluxdata.com</a>.
       </p>
 
       <h2>2. Nossos papéis</h2>
@@ -53,6 +53,7 @@ export default function Privacidade() {
         <li><strong>Verificar sua identidade</strong> pelo código enviado ao WhatsApp e <strong>prevenir fraudes e abusos</strong> (legítimo interesse, art. 7º, IX).</li>
         <li><strong>Cobrar a assinatura e cumprir obrigações fiscais e legais</strong> (execução de contrato e obrigação legal, art. 7º, II e V).</li>
         <li><strong>Melhorar a segurança e a estabilidade</strong> do serviço (legítimo interesse).</li>
+        <li><strong>Prestar suporte e acompanhar o uso e o custo do serviço</strong>, inclusive com acesso da nossa equipe de administração aos dados da sua conta quando necessário (veja a seção 8) (execução de contrato e legítimo interesse).</li>
       </ul>
       <p>Não vendemos dados pessoais nem os usamos para publicidade de terceiros.</p>
 
@@ -93,7 +94,11 @@ export default function Privacidade() {
       <p>
         Adotamos medidas técnicas e organizacionais para proteger os dados, como isolamento entre as contas no
         banco de dados, armazenamento do código de verificação somente em forma de hash e acesso restrito à
-        infraestrutura. Nenhum sistema é totalmente imune a incidentes; se ocorrer um incidente que possa
+        infraestrutura. O acesso da nossa equipe de administração aos dados de uma conta (cadastros, visitas,
+        cobranças e conversas) é restrito a pessoas autorizadas, usado apenas para suporte, segurança e
+        operação do serviço, e cada consulta é registrada em um histórico de auditoria. Também mantemos um
+        histórico das alterações feitas pelo assistente nos seus cadastros (para permitir desfazer um erro),
+        apagado automaticamente após 90 dias. Nenhum sistema é totalmente imune a incidentes; se ocorrer um incidente que possa
         causar risco relevante, comunicaremos os titulares e a ANPD conforme a LGPD.
       </p>
 
@@ -102,7 +107,7 @@ export default function Privacidade() {
         Nos termos do art. 18 da LGPD, você pode solicitar: confirmação de tratamento, acesso, correção,
         anonimização, bloqueio ou eliminação de dados desnecessários, portabilidade, informação sobre
         compartilhamento, revogação de consentimento (quando for a base legal) e oposição a tratamentos
-        indevidos. Envie o pedido para <Ph>E-MAIL DO ENCARREGADO</Ph>. Se você é <em>cliente de um técnico</em>{" "}
+        indevidos. Envie o pedido para <a href="mailto:privacidade@poolfluxdata.com">privacidade@poolfluxdata.com</a>. Se você é <em>cliente de um técnico</em>{" "}
         e quer exercer esses direitos, comece pelo próprio técnico, que é o controlador dos seus dados; nós o
         ajudaremos a atender o pedido.
       </p>
@@ -124,7 +129,7 @@ export default function Privacidade() {
 
       <h2>13. Contato</h2>
       <p>
-        Dúvidas sobre esta política: <Ph>E-MAIL DO ENCARREGADO</Ph>. Veja também os{" "}
+        Dúvidas sobre esta política: <a href="mailto:privacidade@poolfluxdata.com">privacidade@poolfluxdata.com</a>. Veja também os{" "}
         <a href="/termos">Termos de Uso</a>.
       </p>
     </LegalPage>
