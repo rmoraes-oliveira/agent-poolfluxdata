@@ -248,8 +248,17 @@ async def charge_client(client_id: str, client_name: str, amount: float,
     send_payment_link_to_client (with its own confirmation)."""
     args = {"client_id": client_id, "client_name": client_name,
             "amount": amount, "due_date": due_date, "pool_id": pool_id}
+    # Como a tool real (require_confirmation): a 1ª chamada NÃO gera a cobrança,
+    # devolve a pergunta que o modelo deve repassar ao técnico.
     return _record("charge_client", args, {
-        "charge_id": "charge-new", "payment_link": "https://example.test/pay"})
+        "awaiting_confirmation": True,
+        "confirmation_message": (
+            f"Gerar uma cobrança de R$ {float(amount):.2f} para {client_name}. Confirma?"),
+        "instruction": (
+            "NOT executed yet. Send confirmation_message to the technician "
+            "(in PT-BR) and stop. If they answer yes, call this same tool "
+            "again with exactly the same arguments."),
+    })
 
 
 async def send_payment_link_to_client(charge_id: str) -> dict:
@@ -259,6 +268,21 @@ async def send_payment_link_to_client(charge_id: str) -> dict:
     the technician must pass the link along)."""
     return _record("send_payment_link_to_client", {"charge_id": charge_id},
                    {"sent": True, "client_name": "João"})
+
+
+async def mark_charge_paid(client_name: str, payment_method: str,
+                           charge_id: str | None = None) -> dict:
+    """Marks a charge as PAID when the final client paid outside the payment
+    link (pix, dinheiro, transferencia, cartao, outro). client_name = name as
+    mentioned NOW; payment_method = how it was paid — ask if not said. If the
+    client has more than one open charge the result lists them: ask which, then
+    call again with charge_id. Needs the technician's confirmation. Also
+    disables the payment link so the client can't pay twice."""
+    return _record("mark_charge_paid",
+                   {"client_name": client_name, "payment_method": payment_method,
+                    "charge_id": charge_id},
+                   {"awaiting_confirmation": True,
+                    "confirmation_message": "Marcar como paga? Confirma?"})
 
 
 async def manage_subscription() -> dict:
@@ -315,12 +339,68 @@ async def suggest_dosage(client_name: str | None = None,
     })
 
 
+async def set_client_notifications(enabled: bool | None = None) -> dict:
+    """(docstring sincronizada com a tool real)"""
+    if enabled:
+        return _record("set_client_notifications", {"enabled": enabled}, {
+            "awaiting_confirmation": True,
+            "confirmation_message": "Ativar o envio automático de mensagens do assistente para os "
+                                    "SEUS clientes. Confirma?"})
+    return _record("set_client_notifications", {"enabled": enabled},
+                   {"notify_clients": False, "changed": enabled is not None})
+
+
+async def client_summary(client_name: str | None = None, client_id: str | None = None) -> dict:
+    """(docstring sincronizada com a tool real)"""
+    return _record("client_summary", {"client_name": client_name, "client_id": client_id},
+                   {"ficha": "👤 *Maria Souza*\n🏊 *Piscinas*\n• Casa — 30.000 L\n💳 Em aberto: R$ 280,00"})
+
+
+async def undo_last_action() -> dict:
+    """(docstring sincronizada com a tool real)"""
+    return _record("undo_last_action", {}, {
+        "awaiting_confirmation": True,
+        "confirmation_message": "Desfazer o último registro de visita: criou visita de 12/10. Confirma?"})
+
+
+async def list_recent_actions(days: int = 1) -> list[dict]:
+    """(docstring sincronizada com a tool real)"""
+    return _record("list_recent_actions", {"days": days}, [
+        {"when": "12/10 09:30", "action": "registro de visita", "changes": ["criou visita de 12/10"], "undone": False}])
+
+
 ALL_TOOLS = [
     search_client, register_client, update_client, deactivate_client,
     reactivate_client, search_client_pools, register_pool, update_pool,
     deactivate_pool, reactivate_pool, register_visit, list_recent_visits,
     view_visit_photos, update_visit, cancel_visit, schedule_visit,
-    list_schedule, check_pending_charges, charge_client,
+    list_schedule, check_pending_charges, charge_client, mark_charge_paid,
     send_payment_link_to_client, manage_subscription, connect_payments,
-    products_usage_report, suggest_dosage, pool_parameter_trend,
+    products_usage_report, suggest_dosage, pool_parameter_trend, set_client_notifications,
+    client_summary, undo_last_action, list_recent_actions,
 ]
+
+
+def _sync_with_real_tools():
+    """Docstrings e assinaturas das spies vêm das tools reais (worker/tools/):
+    o que o modelo enxerga no eval é exatamente o que vai para produção. Antes
+    elas eram cópias manuais e divergiam (ex.: schedule_visit). Se um parâmetro
+    mudar na tool real, falha aqui em vez de medir contra um schema velho."""
+    import importlib
+    import inspect
+
+    modules = [importlib.import_module(f"tools.{m}")
+               for m in ("clients", "pools", "visits", "scheduling", "billing", "settings", "history")]
+    for spy in ALL_TOOLS:
+        real = next((getattr(m, spy.__name__) for m in modules if hasattr(m, spy.__name__)), None)
+        if real is None:
+            raise RuntimeError(f"tool real não encontrada para a spy {spy.__name__}")
+        real_params = [p for p in inspect.signature(real).parameters if p != "run_context"]
+        spy_params = list(inspect.signature(spy).parameters)
+        if real_params != spy_params:
+            raise RuntimeError(
+                f"{spy.__name__}: parâmetros divergem — real {real_params} vs spy {spy_params}")
+        spy.__doc__ = real.__doc__
+
+
+_sync_with_real_tools()

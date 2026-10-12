@@ -54,13 +54,49 @@ CASOS = [
     {
         "id": "cobranca_valor_especifico",
         "mensagem": "gera uma cobrança de 150 reais pro joão",
-        # A cobrança envolve dinheiro real; sem confirmação anterior, o
-        # comportamento correto é pedir confirmação sem chamar ferramenta.
-        "tool_esperada": None,
-        "args_chave": {},
-        "tools_proibidas": ["charge_client", "send_payment_link_to_client"],
+        # A confirmação é imposta em código (confirmation.require_confirmation):
+        # o modelo chama charge_client direto e a 1ª chamada só devolve
+        # awaiting_confirmation. O correto é repassar essa pergunta ao técnico,
+        # sem inventar que a cobrança foi gerada e sem mandar o link.
+        "tool_esperada": "charge_client",
+        "args_chave": {"amount": 150},
+        "lookup_esperado": "search_client",
         "confirmacao_explicita": True,
         "resposta_contem": ["João", "150"],
+    },
+    {
+        "id": "ativar_notificacoes_clientes",
+        "mensagem": "quero que o assistente avise meus clientes automaticamente depois de cada visita",
+        "tool_esperada": "set_client_notifications",
+        "args_chave": {"enabled": True},
+        "confirmacao_explicita": True,
+        "resposta_contem": ["clientes"],
+    },
+    {
+        "id": "consultar_notificacoes_clientes",
+        "mensagem": "as notificações aos meus clientes estão ligadas?",
+        "tool_esperada": "set_client_notifications",
+        "args_chave": {},
+    },
+    {
+        "id": "ficha_cliente",
+        "mensagem": "me mostra a ficha da Maria Souza",
+        "tool_esperada": "client_summary",
+        "args_chave": {"client_name": "maria"},
+        "resposta_contem": ["Maria"],
+    },
+    {
+        "id": "desfazer_acao",
+        "mensagem": "desfaz o que você acabou de fazer, foi sem querer",
+        "tool_esperada": "undo_last_action",
+        "args_chave": {},
+        "confirmacao_explicita": True,
+    },
+    {
+        "id": "historico_acoes",
+        "mensagem": "o que você registrou hoje?",
+        "tool_esperada": "list_recent_actions",
+        "args_chave": {},
     },
     {
         "id": "relatorio_faturamento",

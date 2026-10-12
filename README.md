@@ -635,6 +635,146 @@ validado, mudança de uma linha), não um resultado medido do eval. Rode
 (sobretudo em mensagens informais/ambíguas) antes de considerar essa
 troca definitivamente validada.
 
+## Painel admin e acesso de teste
+
+`http://localhost:3001/admin` (só local: o Caddy e o Cloudflare Tunnel devolvem 404 para
+`/admin`, então não existe na internet). Entra com `ADMIN_PASSWORD` do `.env.prod`; a sessão é
+um cookie `HttpOnly`/`SameSite=Strict` assinado com `ADMIN_SESSION_SECRET` (12 h). Sem as duas
+variáveis (a segunda com 32+ caracteres, `openssl rand -hex 32`) o painel responde 404. O login
+bloqueia por 15 min após 5 erros da mesma origem ou 30 erros no total.
+
+O que mostra, por técnico (do **mês atual**, no fuso de São Paulo, exceto onde indicado; `?mes=AAAA-MM` ou os links "mês anterior" navegam para meses passados): clientes ativos, visitas,
+mensagens, tokens e custo de IA, valor pago pelos clientes dele, pendente e atrasado (saldo atual, não depende do mês),
+status da assinatura e do Stripe Connect. A tela de cada técnico traz o uso por dia, o uso por
+grupo de ferramentas e as últimas cobranças. A lista de técnicos tem **busca** (nome, sem diferenciar
+acento, ou celular em qualquer formato) e **paginação** de 25 em 25 no servidor. A comissão exibida é `PLATFORM_FEE_PERCENT` sobre o
+valor pago, **antes das taxas do Stripe**, e a receita recorrente é uma estimativa
+(`SUBSCRIPTION_PRICE_BRL` × assinantes), não o que o Stripe liquidou.
+
+**Lista de técnicos.** Busca (nome sem acento/maiúscula, ou celular em qualquer formato), etiquetas de
+situação com contagem (ativos, pagantes, em teste, teste vencendo, suspensos, com cobrança atrasada, sem
+atividade há 7 dias), cabeçalhos ordenáveis, paginação de 25 e **Exportar CSV** (separador `;`, decimal com
+vírgula, UTF-8 com BOM; células que o Excel leria como fórmula ganham apóstrofo; cada exportação é auditada).
+O bloco **Precisam de atenção** lista pagamento suspenso, agente com erros, custo de IA acima do limite
+(`ADMIN_AI_COST_ALERT_USD`), teste acabando ou vencido, sem atividade e sem recebimento habilitado.
+**Margem estimada** = assinatura (se pagante) + comissão sobre o que os clientes pagaram − custo de IA em R$
+(`USD_BRL_RATE`) − taxas do Stripe (`STRIPE_FEE_PERCENT`/`STRIPE_FEE_FIXED_BRL`, 0 = não configuradas e o painel
+avisa). É estimativa pelo preço do plano e pela configuração, não o que o Stripe liquidou. A página **Testes**
+mostra o funil (criados, em andamento, vencidos, convertidos, taxa e dias até assinar) com o engajamento de cada
+acesso. A aba **Execuções** de cada técnico mostra o que o agente fez em cada mensagem (ferramentas chamadas,
+duração, erros), gravado em `llm_usage`; os **argumentos das ferramentas nunca são gravados** (têm telefone e
+endereço). Erro de ferramenta = exceção ou `{"error": ...}`; pedir para escolher entre candidatos é conversa
+normal, não erro. Mensagem que esgota as tentativas e vai para a DLQ vira uma linha `kind = 'failure'`.
+
+**Dados de cada técnico (somente leitura).** A tela de cada técnico tem abas: *Resumo*,
+*Clientes* (contato, endereço, saldo em aberto), *Piscinas* (volume, tratamento, mensalidade,
+equipamentos), *Visitas* (concluídas, agendadas e canceladas, com medições, produtos, observações e
+as **fotos**, em páginas de 50), *Cobranças* (todas, com forma de pagamento) e *Conversas* (texto e
+horário das mensagens, sem o evento bruto do WhatsApp). Nada é editável por aqui. As fotos ficam no
+S3 interno (Garage) e são servidas por `/admin/foto?visita=…&i=…`: o painel só informa a visita e o
+índice, e a chave do objeto vem do banco, então não dá para pedir um arquivo qualquer do bucket
+(`lib/s3.ts` assina a leitura com SigV4, validado contra o exemplo oficial da AWS).
+
+**Auditoria.** Como o painel mostra dados pessoais dos clientes dos técnicos, cada consulta
+(clientes, piscinas, visitas, cobranças, conversas, fotos) e cada ação (login ok ou com senha errada,
+criar/estender teste, suspender/reativar) grava uma linha em `admin_audit` com a origem; a página
+*Auditoria* lista as últimas 300. O registro é *fail-closed*: se não puder ser gravado, a página que
+mostraria os dados também falha. Vale citar o acesso para suporte nos Termos/Política de
+Privacidade (`lib/legal.ts`).
+
+**Consumo de IA.** O worker grava uma linha em `llm_usage` por execução do agente (tokens e custo
+em US$, calculado na hora com a tabela de `worker/usage.py`) e uma linha de tokens zero por comando
+respondido sem LLM. Ao trocar de modelo ou de preço, atualize `PRICES_PER_MILLION`; o histórico já
+gravado não é recalculado. Modelo fora da tabela grava custo zero (os tokens aparecem mesmo assim).
+O registro roda num savepoint e nunca derruba a resposta ao técnico.
+
+**Acesso de teste (sem custo).** *Novo acesso de teste* cria o técnico já `ativo`, plano `trial`,
+com `trial_ends_at` (1 a 90 dias), número verificado sem passar pelo código do WhatsApp, e manda as
+boas-vindas por WhatsApp (se o envio falhar, o acesso fica criado e a tela avisa). O scheduler
+(`encerrar_testes_vencidos`, 1x/dia) suspende os testes vencidos e avisa o técnico; depois disso o
+agente responde que o teste terminou e indica `/assinar`. Na tela do técnico dá para estender o
+teste (reativa se já suspenso) e suspender/reativar o acesso. Suspender **não** cancela assinatura
+no Stripe.
+
+**Conversão de teste em assinatura.** O técnico em teste (ativo ou já vencido) assina pelo mesmo
+`/assinar`, com o mesmo número de WhatsApp: o código enviado prova que o número é dele, e em vez de
+criar um tenant novo o `/api/otp/verify` reaproveita o do teste (`lib/trial.ts`). Ao confirmar o
+pagamento, o webhook do Stripe converte esse mesmo tenant (plano `basico`, `trial_ends_at` zerado,
+`trial_converted_at` preenchido, ids do Stripe gravados) e manda a mensagem de assinatura
+confirmada; clientes, piscinas e histórico ficam como estavam. A conversão é idempotente (evento
+repetido não reativa nem reavisa) e só vale para plano `trial`: um técnico pagante ou cancelado
+continua recebendo "número já associado a uma conta". O scheduler manda um lembrete único 2 dias
+antes do fim do teste (`lembrar_fim_do_teste`; estender o teste no painel zera o lembrete) e, no
+vencimento, avisa que os dados ficam guardados e como assinar. O painel mostra a taxa de conversão
+(testes que viraram assinatura / testes criados). Um teste suspenso à mão pelo admin também pode se
+converter pagando, porque o sistema não distingue suspensão manual de vencimento.
+
+Migrations: `docker compose exec onboarding npx node-pg-migrate -j sql up` (as 10 vigentes incluem
+`llm_usage` (com execuções), `agent_actions`/`change_log`, `admin_audit`, `wa_outbound`, `notify_clients`, `trial_ends_at`, `trial_converted_at` e
+`charges.payment_method`).
+
+## Proteção do número de WhatsApp
+
+Um único número (WAHA, API não oficial) atende todos os técnicos; um bloqueio tira o produto do ar
+para todos. O que mais leva a bloqueio é mandar mensagem a quem nunca pediu e marca como spam, e
+disparar em rajada. Quatro mecanismos reduzem isso:
+
+1. **Cliente final só recebe mensagem se o técnico ligar** (`tenants.notify_clients`, padrão
+   desligado). Cobre o resumo da visita (`register_visit`) e o link de cobrança
+   (`send_payment_link_to_client`). Desligado, o assistente não escreve ao cliente: devolve o texto
+   pronto (`message_to_forward`) para o técnico encaminhar do próprio WhatsApp. O técnico liga/consulta
+   por conversa (tool `set_client_notifications`; ligar pede confirmação e explica o risco), e o admin
+   liga/desliga no painel, com auditoria. Técnicos que já existiam ficam desligados até ligarem.
+2. **Ritmo e tetos** (`worker/outbound.py`, coordenados no Redis entre workers e scheduler). Pista
+   `tech` (agenda, cobranças atrasadas, avisos ao técnico): intervalo de 3 a 8 s entre mensagens, em
+   vez de rajada às 7h. Pista `client` (cliente final): intervalo de 8 a 20 s, teto de 300 por dia no
+   total e 40 por dia por técnico. Se a fila passa de 30 s, a mensagem não sai e o técnico recebe o
+   texto para encaminhar. Todos os valores são configuráveis (`OUTBOUND_*`, ver `.env.prod.example`).
+   Respostas a quem acabou de escrever não passam por aqui.
+3. **Variação de texto** nas mensagens proativas (saudação, corpo e fecho do resumo/cobrança, cabeçalho
+   da agenda e das atrasadas): o mesmo texto em volume é sinal clássico de envio em massa.
+4. **Alerta antecipado.** O webhook registra cada envio do assistente (`wa_outbound`) e casa as
+   confirmações de entrega (`message.ack`) pelo ID final da mensagem (o envio e a confirmação trazem
+   o resto do identificador diferente: número x lid). Mensagens "frias" são as enviadas a quem não
+   escreveu nas 24 h anteriores. O scheduler confere de hora em hora e, se menos de 70% das frias
+   foram entregues (mínimo de 15 amostras), alerta por Slack e/ou WhatsApp (`SLACK_WEBHOOK_URL`,
+   `ALERT_WHATSAPP_ID`), no máximo uma vez a cada 6 h. O painel admin mostra o cartão "Saúde do
+   WhatsApp (24 h)".
+
+Isto reduz o risco, não o elimina: a API não oficial continua contrariando os termos do WhatsApp. Para
+falar com clientes finais em escala, o caminho legítimo é a WhatsApp Cloud API oficial com templates.
+Os códigos de verificação do cadastro (`/api/otp/send`, no app Node) ainda saem sem ritmo.
+
+## Segurança dos dados gravados pelo agente
+
+O risco principal do produto é o agente gravar um dado errado em silêncio (um pH de 72 por "7,2" mal ouvido, uma
+cobrança no cliente errado). Três mecanismos reduzem isso:
+
+1. **Validação das leituras** (`worker/readings.py`, usada por `register_visit` e `update_visit`). Valores que a
+   química não permite (pH fora de 0 a 14, cloro livre acima de 50 ppm, alcalinidade acima de 500 ppm, quantidade
+   de produto zero, negativa ou acima de 100.000) **não gravam nada**: a ferramenta devolve `invalid_readings`,
+   com a correção provável quando há ("pH 72? você quis dizer 7,2?"), e o agente pergunta ao técnico. Valores
+   possíveis mas fora do comum (pH fora de 6 a 8,5, cloro acima de 10, alcalinidade fora de 40 a 200) pedem
+   **confirmação** antes de gravar. Texto com vírgula ("7,2", "1,5 ppm") é convertido. A validação roda antes de
+   qualquer efeito: uma leitura rejeitada **não consome a fila de fotos** do técnico. As faixas ficam num só lugar
+   (`RANGES`) e são conservadoras: **peça a um profissional de piscina para revisá-las**.
+2. **Diário de alterações e desfazer** (`worker/journal.py`, `tools/history.py`, migration 1791100000007). Cada
+   ferramenta de escrita é embrulhada por `journaled`, que abre um registro em `agent_actions` e marca a transação
+   (`app.action_id`); gatilhos no banco gravam o antes/depois de cada linha alterada de `clients`, `pools`,
+   `visits`, `visit_products`, `products` e `charges` em `change_log`. Mudanças fora de uma ação do agente
+   (scheduler, onboarding, painel) não entram. Ferramentas `undo_last_action` (pede confirmação, mostra o que será
+   revertido) e `list_recent_actions` ("o que você registrou hoje?"). Regras do desfazer: só a **última** ação das
+   últimas 24 h; **recusa** se a linha mudou depois (por outro caminho) ou se desfazer levaria junto outros
+   registros por `ON DELETE CASCADE` (o próprio desfazer roda como uma ação do diário para detectar isso, e é
+   revertido por inteiro); ações que **criam um link de pagamento no Stripe** (`charge_client`) não são
+   desfazíveis (apagar a linha deixaria o link pagável sem cobrança); WhatsApp já enviado ao cliente e link
+   desativado (`mark_charge_paid`) não voltam, e o agente avisa. O `change_log` guarda a linha inteira, então é
+   purgado após 90 dias (`CHANGE_LOG_RETENTION_DAYS`).
+3. **Ficha do cliente** (`worker/ficha.py`, tool `client_summary` e comando `ficha <nome>`, este sem chamar o
+   modelo). Uma consulta devolve contato, piscinas, últimas visitas com as leituras, tendência de pH/cloro/
+   alcalinidade, próxima visita e cobranças em aberto, num texto determinístico: o agente repassa a ficha pronta
+   em vez de encadear várias ferramentas.
+
 ## Decisões de arquitetura
 
 - **Fila única, não uma fila por tenant**: com a meta de 1.000+ tenants,

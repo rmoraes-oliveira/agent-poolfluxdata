@@ -30,6 +30,7 @@ from agno.agent import Agent  # noqa: E402
 from casos_teste import CASOS  # noqa: E402
 from tools_spy_current import ALL_TOOLS, CALL_LOG  # noqa: E402
 from tool_routing import choose_tool_group, select_tools_for_message  # noqa: E402
+from tool_schema import slim_tools  # noqa: E402
 
 # Importa o system prompt real, não uma cópia — garante que o teste usa
 # exatamente o texto que roda em produção.
@@ -159,7 +160,7 @@ async def rodar_caso(model_factory, caso: dict) -> dict:
         add_datetime_to_context=True,
         timezone_identifier="America/Sao_Paulo",
         datetime_format="%d/%m/%Y %H:%M",
-        tools=tools,
+        tools=slim_tools(tools),
     )
 
     try:

@@ -15,6 +15,7 @@ from agno.models.openai import OpenAIChat  # noqa: E402
 from casos_teste import CASOS  # noqa: E402
 from tools_spy_current import ALL_TOOLS, CALL_LOG  # noqa: E402
 from tool_routing import choose_tool_group, select_tools_for_message  # noqa: E402
+from tool_schema import slim_tools  # noqa: E402
 from agent import SYSTEM_PROMPT  # noqa: E402
 
 MODEL_ID = os.environ.get("COST_MODEL", "gpt-4.1-mini")
@@ -28,7 +29,7 @@ async def rodar(tools, mensagem):
         add_datetime_to_context=True,
         timezone_identifier="America/Sao_Paulo",
         datetime_format="%d/%m/%Y %H:%M",
-        tools=tools,
+        tools=slim_tools(tools),
     )
     out = await agent.arun(mensagem)
     m = out.metrics
