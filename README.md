@@ -429,7 +429,8 @@ enviado relata isso ("+N ocorrência(s) similar(es) suprimida(s)").
 Quando o alerta passa pelo dedup, vai para o **Slack**
 (`SLACK_WEBHOOK_URL`, um Incoming Webhook — crie um em
 https://api.slack.com/messaging/webhooks) e, se configurado, também para
-o **WhatsApp** (`ALERT_WHATSAPP_ID`); sem nenhum dos dois, só para o log
+o **WhatsApp** (`ALERT_WHATSAPP_ID`) e/ou o **Telegram** (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, recomendado
+porque independe do número do bot); sem nenhum deles, só para o log
 do worker. Só depois de tentar os alertas a exceção propaga, `aio_pika`
 rejeita a mensagem (`message.process()` faz isso automaticamente ao sair
 com exceção) e o dead-letter-exchange já configurado a encaminha para
