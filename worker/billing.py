@@ -10,6 +10,69 @@ ONBOARDING_INTERNAL_URL = os.environ.get("ONBOARDING_INTERNAL_URL", "http://onbo
 # some WhatsApp clients).
 APP_URL = os.environ.get("APP_URL", "http://localhost:3001")
 
+# Sanity bounds for charges requested through the agent (the LLM can
+# misread "150" as 150000 or pass a negative number). The scheduler
+# doesn't use these — its amounts come from pools.monthly_fee.
+MIN_CHARGE_AMOUNT = float(os.environ.get("MIN_CHARGE_AMOUNT", "1"))
+MAX_CHARGE_AMOUNT = float(os.environ.get("MAX_CHARGE_AMOUNT", "10000"))
+# A charge this many times above the client's highest previous one gets
+# a warning in the confirmation message.
+HISTORY_WARNING_FACTOR = 3
+
+
+# Formas de pagamento aceitas na baixa manual (mark_charge_paid). "stripe" é
+# reservado ao webhook, não pode ser informado pelo agente.
+PAYMENT_METHODS = {
+    "pix": "pix",
+    "dinheiro": "dinheiro", "especie": "dinheiro", "cash": "dinheiro", "em maos": "dinheiro",
+    "transferencia": "transferencia", "ted": "transferencia", "doc": "transferencia",
+    "deposito": "transferencia", "boleto": "transferencia",
+    "cartao": "cartao", "debito": "cartao", "credito": "cartao", "maquininha": "cartao",
+    "outro": "outro", "outra": "outro",
+}
+
+
+def normalize_payment_method(raw) -> str | None:
+    """Forma de pagamento canônica (pix, dinheiro, transferencia, cartao, outro)
+    ou None se não reconhecida."""
+    import unicodedata
+    text = unicodedata.normalize("NFKD", str(raw or "").casefold())
+    text = "".join(c for c in text if not unicodedata.combining(c)).strip()
+    return PAYMENT_METHODS.get(text)
+
+
+async def expire_payment_link(session_id: str | None) -> bool:
+    """Expira a Checkout Session do Stripe (via onboarding, rede interna) para o
+    cliente não pagar de novo uma cobrança já baixada. Melhor esforço: falha de
+    rede ou sessão já paga/expirada devolve False, sem derrubar a baixa."""
+    if not session_id:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                f"{ONBOARDING_INTERNAL_URL}/api/cobranca/expirar",
+                json={"sessionId": session_id},
+            )
+        return resp.status_code == 200 and bool(resp.json().get("expired"))
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+def validate_charge_amount(amount) -> tuple[float | None, str | None]:
+    """Returns (amount rounded to cents, None) or (None, error message)."""
+    try:
+        value = round(float(amount), 2)
+    except (TypeError, ValueError):
+        return None, "valor da cobrança inválido"
+    if value != value or value in (float("inf"), float("-inf")):
+        return None, "valor da cobrança inválido"
+    if value < MIN_CHARGE_AMOUNT or value > MAX_CHARGE_AMOUNT:
+        return None, (
+            f"valor R$ {value:.2f} fora do permitido (entre R$ {MIN_CHARGE_AMOUNT:.2f} "
+            f"e R$ {MAX_CHARGE_AMOUNT:.2f}) — peça ao técnico para confirmar o valor"
+        )
+    return value, None
+
 
 async def create_charge_and_generate_link(
     conn: asyncpg.Connection,

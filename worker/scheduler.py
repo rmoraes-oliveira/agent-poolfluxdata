@@ -6,8 +6,42 @@ import asyncpg
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+import random
+
+from redis.asyncio import Redis
+
+from alerts import send_ops_alert
 from billing import create_charge_and_generate_link
-from waha_client import send_whatsapp_message
+from outbound import pace
+from waha_client import send_whatsapp_message as _send_whatsapp_message
+
+# Redis compartilhado com os workers: o ritmo de envio é coordenado entre processos.
+_redis: Redis | None = None
+
+
+async def send_whatsapp_message(whatsapp_id: str, text: str):
+    """Envio proativo ao técnico, espaçado (pista 'tech'): o scheduler dispara dezenas de mensagens
+    de uma vez às 7h, e rajada de um número só é o que o WhatsApp mais estranha."""
+    await pace(_redis, "tech")
+    await _send_whatsapp_message(whatsapp_id, text)
+
+ONBOARDING_URL = os.environ.get("ONBOARDING_URL", "http://localhost:3001/assinar")
+
+# Mesmo texto em volume é sinal clássico de envio em massa: o cabeçalho varia entre mensagens.
+_AGENDA_HEADERS = (
+    "📅 *Agenda de hoje* — {n} visita(s)",
+    "📅 *Sua agenda de hoje* — {n} visita(s)",
+    "📅 *Hoje* — {n} visita(s) na agenda",
+)
+_ATRASADAS_HEADERS = (
+    "⚠️ *Cobranças atrasadas* — {n}",
+    "⚠️ *Atrasadas* — {n} cobrança(s) em aberto",
+    "⚠️ *Cobranças vencidas* — {n}",
+)
+
+# Saúde da entrega das mensagens "frias" (destinatário não escreveu nas últimas 24 h).
+SAUDE_MIN_AMOSTRAS = int(os.environ.get("WA_HEALTH_MIN_SAMPLES", "15"))
+SAUDE_MIN_ENTREGA = float(os.environ.get("WA_HEALTH_MIN_DELIVERY_RATE", "0.7"))
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 
@@ -147,7 +181,7 @@ async def enviar_lembrete_agenda_do_dia(db_pool: asyncpg.Pool):
             if not whatsapp_row:
                 continue
 
-            linhas = [f"📅 *Agenda de hoje* — {len(visitas)} visita(s)", ""]
+            linhas = [random.choice(_AGENDA_HEADERS).format(n=len(visitas)), ""]
             for v in visitas:
                 scheduled = v["scheduled_date"]
                 # Visitas agendadas sem horário específico (ex: "agenda
@@ -219,7 +253,7 @@ async def marcar_e_notificar_cobrancas_atrasadas(db_pool: asyncpg.Pool):
             if not whatsapp_row:
                 continue
 
-            linhas = [f"⚠️ *Cobranças atrasadas* — {len(atrasadas)}", ""]
+            linhas = [random.choice(_ATRASADAS_HEADERS).format(n=len(atrasadas)), ""]
             for c in atrasadas:
                 dias_atraso = (date.today() - c["due_date"]).days
                 linhas.append(
@@ -236,7 +270,126 @@ async def marcar_e_notificar_cobrancas_atrasadas(db_pool: asyncpg.Pool):
     )
 
 
+TESTE_LEMBRETE_DIAS = 2  # avisa quando faltam até 2 dias para o teste acabar
+
+
+async def lembrar_fim_do_teste(db_pool: asyncpg.Pool):
+    """Avisa uma única vez o técnico em teste que o prazo está acabando e como assinar.
+    O UPDATE ... RETURNING marca o aviso como enviado e devolve só quem acabou de ser
+    marcado, então dois schedulers (ou uma reexecução) não mandam duas mensagens. Se o
+    envio falhar, o aviso não é repetido: o aviso de fim do teste (abaixo) ainda sai."""
+    async with db_pool.acquire() as conn:
+        a_avisar = await conn.fetch(
+            """update tenants set trial_reminder_sent_at = now()
+               where plano = 'trial' and status = 'ativo'
+                 and trial_reminder_sent_at is null
+                 and trial_ends_at > now()
+                 and trial_ends_at <= now() + make_interval(days => $1)
+               returning id, nome, trial_ends_at""",
+            TESTE_LEMBRETE_DIAS,
+        )
+        avisados = 0
+        for row in a_avisar:
+            phone = await conn.fetchval(
+                "select whatsapp_id from tenant_phones where tenant_id = $1 and is_primary limit 1",
+                row["id"],
+            )
+            if not phone:
+                continue
+            ate = row["trial_ends_at"].astimezone().strftime("%d/%m")
+            try:
+                await send_whatsapp_message(
+                    phone,
+                    f"⏳ Seu teste do PoolFluxData termina em {ate}.\n"
+                    "Para continuar sem perder seus clientes, piscinas e visitas, "
+                    f"assine em {ONBOARDING_URL} (use este mesmo número de WhatsApp).",
+                )
+                avisados += 1
+            except Exception as err:  # noqa: BLE001 — falha de envio não desfaz o registro
+                print(f"scheduler: falha ao lembrar fim do teste ({row['id']}): {err}", flush=True)
+    print(f"scheduler: lembrar_fim_do_teste — {len(a_avisar)} marcado(s), {avisados} avisado(s)")
+
+
+async def encerrar_testes_vencidos(db_pool: asyncpg.Pool):
+    """Suspende tenants em acesso experimental (plano 'trial') cujo trial_ends_at
+    passou e avisa o técnico. UPDATE ... RETURNING deixa a transição atômica:
+    mesmo com dois schedulers, cada tenant só é suspenso (e avisado) uma vez."""
+    async with db_pool.acquire() as conn:
+        vencidos = await conn.fetch(
+            """update tenants set status = 'suspenso'
+               where plano = 'trial' and status = 'ativo'
+                 and trial_ends_at is not null and trial_ends_at < now()
+               returning id""",
+        )
+        avisados = 0
+        for row in vencidos:
+            phone = await conn.fetchval(
+                "select whatsapp_id from tenant_phones where tenant_id = $1 and is_primary limit 1",
+                row["id"],
+            )
+            if not phone:
+                continue
+            try:
+                await send_whatsapp_message(
+                    phone,
+                    "Seu período de teste do PoolFluxData terminou. 🏊\n"
+                    "Seus clientes, piscinas e visitas ficam guardados. Para continuar "
+                    f"usando, assine em {ONBOARDING_URL} (com este mesmo número de WhatsApp).",
+                )
+                avisados += 1
+            except Exception as err:  # noqa: BLE001 — falha de envio não desfaz a suspensão
+                print(f"scheduler: falha ao avisar fim do teste ({row['id']}): {err}", flush=True)
+    print(f"scheduler: encerrar_testes_vencidos — {len(vencidos)} suspenso(s), {avisados} avisado(s)")
+
+
+DIARIO_RETENCAO_DIAS = int(os.environ.get("CHANGE_LOG_RETENTION_DAYS", "90"))
+
+
+async def limpar_diario_de_alteracoes(db_pool: asyncpg.Pool):
+    """Apaga do diário de alterações (change_log) o que passou da retenção. O 'antes/depois' guarda a linha
+    inteira (dados do técnico e dos clientes dele), então não fica para sempre. As ações vazias saem junto."""
+    async with db_pool.acquire() as conn:
+        removidas = await conn.fetchval(
+            """with del as (delete from agent_actions where created_at < now() - make_interval(days => $1) returning 1)
+               select count(*) from del""",
+            DIARIO_RETENCAO_DIAS,
+        )
+    print(f"scheduler: limpar_diario_de_alteracoes — {removidas} ação(ões) com mais de {DIARIO_RETENCAO_DIAS} dias removida(s)")
+
+
+async def verificar_saude_whatsapp(db_pool: asyncpg.Pool):
+    """Alerta antecipado de bloqueio: se muitas mensagens frias das últimas 24 h não foram
+    entregues (sem confirmação 'entregue' do WhatsApp), o número pode estar limitado. Ignora os
+    últimos 10 min (as confirmações ainda estão chegando) e amostras pequenas demais."""
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """select count(*)::int as total,
+                      count(*) filter (where ack >= 2)::int as entregues,
+                      count(*) filter (where ack >= 3)::int as lidas,
+                      count(*) filter (where errored_at is not null)::int as erros
+               from wa_outbound
+               where cold and sent_at > now() - interval '24 hours'
+                 and sent_at < now() - interval '10 minutes'"""
+        )
+    total = row["total"]
+    if total < SAUDE_MIN_AMOSTRAS:
+        print(f"scheduler: verificar_saude_whatsapp — {total} mensagem(ns) fria(s), amostra pequena demais")
+        return
+    entrega = row["entregues"] / total
+    print(f"scheduler: verificar_saude_whatsapp — {total} frias, {entrega:.0%} entregues, "
+          f"{row['lidas']} lidas, {row['erros']} com erro")
+    if entrega < SAUDE_MIN_ENTREGA:
+        await send_ops_alert(
+            db_pool, "wa_entrega_baixa",
+            f"⚠️ PoolFluxData: só {entrega:.0%} das {total} mensagens frias das últimas 24 h foram "
+            f"entregues ({row['erros']} com erro). O número do WhatsApp pode estar limitado. "
+            "Reduza os envios aos clientes finais e confira o painel admin.",
+        )
+
+
 async def main():
+    global _redis
+    _redis = Redis.from_url(os.environ["REDIS_URL"]) if os.environ.get("REDIS_URL") else None
     db_pool = await asyncpg.create_pool(DATABASE_URL, min_size=2, max_size=5)
 
     scheduler = AsyncIOScheduler()
@@ -259,6 +412,34 @@ async def main():
         trigger=CronTrigger(hour=COBRANCAS_ATRASADAS_HORA, minute=15),
         args=[db_pool],
         id="marcar_e_notificar_cobrancas_atrasadas",
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        limpar_diario_de_alteracoes,
+        trigger=CronTrigger(hour=3, minute=40),
+        args=[db_pool],
+        id="limpar_diario_de_alteracoes",
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        verificar_saude_whatsapp,
+        trigger=CronTrigger(minute=5),  # de hora em hora
+        args=[db_pool],
+        id="verificar_saude_whatsapp",
+        misfire_grace_time=1800,
+    )
+    scheduler.add_job(
+        lembrar_fim_do_teste,
+        trigger=CronTrigger(hour=COBRANCAS_ATRASADAS_HORA, minute=25),
+        args=[db_pool],
+        id="lembrar_fim_do_teste",
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        encerrar_testes_vencidos,
+        trigger=CronTrigger(hour=COBRANCAS_ATRASADAS_HORA, minute=30),
+        args=[db_pool],
+        id="encerrar_testes_vencidos",
         misfire_grace_time=3600,
     )
     scheduler.start()

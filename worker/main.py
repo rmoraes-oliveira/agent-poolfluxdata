@@ -16,6 +16,7 @@ from media import (
     ensure_bucket,
 )
 from waha_client import send_whatsapp_file, send_whatsapp_image, send_whatsapp_message
+from usage import record_failure
 
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -222,9 +223,11 @@ async def _process_message_body(
         return
 
     async with db_pool.acquire() as status_conn:
-        tenant_status = await status_conn.fetchval(
-            "select status from tenants where id = $1", tenant_id
+        tenant_row = await status_conn.fetchrow(
+            "select status, plano from tenants where id = $1", tenant_id
         )
+    tenant_status = tenant_row["status"] if tenant_row else None
+    is_trial = bool(tenant_row) and tenant_row["plano"] == "trial"
 
     if tenant_status != "ativo":
         # Cadastro em andamento (aguardando confirmação de OTP ou
@@ -238,7 +241,13 @@ async def _process_message_body(
                 "Seu cadastro está quase pronto! Falta confirmar o "
                 "pagamento da assinatura para liberar o agente."
             ),
-            "suspenso": "Sua assinatura está suspensa. Acesse sua conta para regularizar.",
+            "suspenso": (
+                f"Seu período de teste do PoolFluxData terminou. Seus clientes e "
+                f"visitas ficam guardados. Para continuar, assine em {ONBOARDING_URL} "
+                f"(com este mesmo número de WhatsApp)."
+                if is_trial
+                else "Sua assinatura está suspensa. Acesse sua conta para regularizar."
+            ),
             "cancelado": f"Sua assinatura foi cancelada. Para reativar, acesse {ONBOARDING_URL}.",
         }.get(tenant_status, "Sua conta ainda não está ativa.")
         await send_whatsapp_message(whatsapp_id, reply)
@@ -435,6 +444,7 @@ async def process_message(
         # Esgotou as tentativas — alerta e deixa a exceção propagar, o que
         # faz aio_pika rejeitar a mensagem e o dead-letter-exchange
         # encaminhá-la para agent.dlq.
+        await record_failure(db_pool, body.get("tenant_id"), last_error)
         await _send_dlq_alert(
             redis, body.get("tenant_id"), body.get("whatsapp_id", "?"), last_error
         )

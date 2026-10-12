@@ -45,6 +45,70 @@ def _verify_secret(provided: str | None):
         raise HTTPException(status_code=401, detail="invalid webhook secret")
 
 
+def _short_msg_id(raw_id: str | None) -> str | None:
+    """O evento de envio traz "true_<numero>@c.us_<ID>" e o de confirmação traz
+    "true_<lid>@lid_<ID>": só o ID final é igual nos dois, então o casamento é por ele."""
+    if not raw_id or "_" not in raw_id:
+        return None
+    return raw_id.rsplit("_", 1)[-1] or None
+
+
+async def _record_outbound(pool: asyncpg.Pool, data: dict) -> None:
+    """Registra uma mensagem enviada pelo assistente (rastreio de entrega, painel e alerta de
+    bloqueio). 'cold' = o destinatário não escreveu para o número nas últimas 24 h. Nunca
+    derruba o webhook: telemetria é secundária."""
+    msg_id = ((data.get("_data") or {}).get("key") or {}).get("id") or _short_msg_id(data.get("id"))
+    chat_id = data.get("from")  # em mensagens fromMe, "from" é o chat de destino
+    if not msg_id or not chat_id:
+        return
+    try:
+        await pool.execute(
+            """insert into wa_outbound (msg_id, chat_id, cold)
+               values ($1, $2, not exists (
+                   select 1 from messages
+                   where whatsapp_id = $2 and direction = 'in'
+                     and created_at > now() - interval '24 hours'))
+               on conflict (msg_id) do nothing""",
+            msg_id, chat_id,
+        )
+    except Exception as err:  # noqa: BLE001
+        print(f"falha ao registrar envio: {err}", flush=True)
+
+
+async def _record_ack(pool: asyncpg.Pool, data: dict) -> None:
+    """Atualiza a confirmação de uma mensagem enviada: 1 servidor, 2 entregue, 3 lida, -1 erro."""
+    msg_id = _short_msg_id(data.get("id"))
+    ack = data.get("ack")
+    if not msg_id or not isinstance(ack, int):
+        return
+    try:
+        await pool.execute(
+            """update wa_outbound
+               set ack = greatest(ack, $2),
+                   delivered_at = case when $2 >= 2 and delivered_at is null then now() else delivered_at end,
+                   read_at      = case when $2 >= 3 and read_at is null then now() else read_at end,
+                   errored_at   = case when $2 < 0 and errored_at is null then now() else errored_at end
+               where msg_id = $1""",
+            msg_id, ack,
+        )
+    except Exception as err:  # noqa: BLE001
+        print(f"falha ao registrar confirmação: {err}", flush=True)
+
+
+def _normalize_lid_sender(data: dict) -> None:
+    """O engine NOWEB entrega o remetente como "<lid>@lid" (identificador
+    interno do WhatsApp), não como telefone. O telefone real vem em
+    _data.key.remoteJidAlt ("5511...@s.whatsapp.net"). tenant_phones e o resto
+    do pipeline usam o formato "5511...@c.us", então reescrevemos `from` aqui,
+    antes de resolver o tenant. Sem o alt (ex: grupos), `from` fica como veio."""
+    sender = data.get("from")
+    if not sender or not sender.endswith("@lid"):
+        return
+    alt = ((data.get("_data") or {}).get("key") or {}).get("remoteJidAlt")
+    if alt and alt.endswith("@s.whatsapp.net"):
+        data["from"] = alt.removesuffix("@s.whatsapp.net") + "@c.us"
+
+
 async def _resolve_tenant_id(pool: asyncpg.Pool, whatsapp_id: str) -> str | None:
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
@@ -63,11 +127,25 @@ async def waha_webhook(
     payload = await request.json()
 
     event = payload.get("event")
+    if event == "message.ack":
+        await _record_ack(request.app.state.db_pool, payload.get("payload", {}))
+        return {"status": "ack_recorded"}
+
     if event not in ("message", "message.any"):
-        # ack, session.status etc — apenas confirma recebimento, não processa.
+        # session.status etc — apenas confirma recebimento, não processa.
         return {"status": "ignored", "event": event}
 
     data = payload.get("payload", {})
+
+    # Mensagem que o próprio bot enviou pela API (source == "api") volta como
+    # message.any com fromMe=true. Sem este corte, no modo de teste (que deixa
+    # fromMe passar) cada resposta do agente vira uma nova entrada e o bot
+    # conversa consigo mesmo em loop.
+    if data.get("fromMe") and data.get("source") == "api":
+        await _record_outbound(request.app.state.db_pool, data)
+        return {"status": "ignored", "reason": "sent_by_api"}
+
+    _normalize_lid_sender(data)
 
     # "message" já exclui fromMe:true por design do WAHA (mensagens do
     # próprio número conectado). Em produção o técnico nunca é o mesmo
