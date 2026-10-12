@@ -17,7 +17,7 @@ export default function Privacidade() {
 
       <h2>1. Quem somos</h2>
       <p>
-        O PoolFlux é operado por <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>, com sede em <Ph>ENDEREÇO</Ph>.
+        O PoolFlux é operado por Rodrigo Moraes de Oliveira Informática (nome fantasia: RMOX Informática), CNPJ 21.729.698/0001-50, com sede na Rua Benedito da Cunha Campos, 535, Bloco 5B, apto. 202, Jardim Nazareth, Mogi Mirim/SP, CEP 13.806-610.
         Para qualquer assunto sobre privacidade, fale com nosso encarregado (DPO) pelo e-mail{" "}
         <a href="mailto:privacidade@poolfluxdata.com">privacidade@poolfluxdata.com</a>.
       </p>

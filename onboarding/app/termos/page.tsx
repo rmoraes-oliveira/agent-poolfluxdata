@@ -11,7 +11,7 @@ export default function Termos() {
   return (
     <LegalPage title="Termos de Uso">
       <p>
-        Estes termos regulam o uso do PoolFlux, serviço de <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>{" "}
+        Estes termos regulam o uso do PoolFlux, serviço de Rodrigo Moraes de Oliveira Informática (nome fantasia: RMOX Informática), CNPJ 21.729.698/0001-50{" "}
         (“PoolFlux”, “nós”). Ao assinar ou usar o serviço, você (“assinante”) declara que leu e concorda
         com eles e com a <a href="/privacidade">Política de Privacidade</a>.
       </p>
@@ -104,14 +104,13 @@ export default function Termos() {
         nova versão.
       </p>
 
-      <h2>13. Lei aplicável e foro</h2>
+      <h2>13. Lei aplicável</h2>
       <p>
-        Estes termos seguem as leis do Brasil. Fica eleito o foro da comarca de <Ph>COMARCA/UF</Ph> para
-        resolver conflitos, ressalvado o foro de domicílio do consumidor quando a lei assim determinar.
+        Estes termos seguem as leis do Brasil.
       </p>
 
       <h2>14. Contato</h2>
-      <p>Dúvidas sobre estes termos: <Ph>E-MAIL DE CONTATO</Ph>.</p>
+      <p>Dúvidas sobre estes termos: <a href="mailto:admin@poolfluxdata.com">admin@poolfluxdata.com</a>.</p>
     </LegalPage>
   );
 }
