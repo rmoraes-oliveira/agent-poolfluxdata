@@ -20,15 +20,29 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import asyncpg  # noqa: E402
 
+from confirmation import process_user_reply  # noqa: E402
 from tools.scheduling import schedule_visit  # noqa: E402
-from tools.visits import register_visit  # noqa: E402
+from tools.visits import register_visit, update_visit  # noqa: E402
 
 
 class FakeRedis:
-    async def lrange(self, *_):
-        return []
+    """Fila de fotos (lrange/delete) + o que a confirmação em código usa (get/set/delete)."""
 
-    async def delete(self, *_):
+    def __init__(self):
+        self.media, self.store, self.deleted = [], {}, []
+
+    async def lrange(self, *_):
+        return list(self.media)
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def set(self, key, value, ex=None):
+        self.store[key] = value
+
+    async def delete(self, key):
+        self.deleted.append(key)
+        self.store.pop(key, None)
         return 0
 
 
@@ -63,14 +77,21 @@ async def main():
         async def noop(*_):
             return None
 
+        redis = FakeRedis()
         ctx = SimpleNamespace(dependencies={
-            "conn": conn, "redis": FakeRedis(), "pending_media_key": "k",
+            "conn": conn, "redis": redis, "pending_media_key": "k", "tenant_id": str(tenant), "whatsapp_id": "w1",
             "send_whatsapp_message": (send_message,),
             "send_whatsapp_image": (noop,), "send_whatsapp_file": (noop,),
         })
 
+        # Padrão: o assistente NÃO escreve para o cliente final (o técnico precisa ligar).
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": 7})
+        assert r["client_notified"] is False and r["client_notification"] == "disabled", r
+        assert sent == [], sent
+        await conn.execute("update tenants set notify_clients = true where id = $1", tenant)
+
         # client_name resolves the pool, checklist and products are saved,
-        # and the final client is notified.
+        # and (com as notificações ligadas) the final client is notified.
         r = await register_visit(
             ctx, client_name="joão", checklist={"ph": 7.2, "cloro": 1.5},
             products_used=[{"nome": "Cloro granulado", "quantidade": 400, "unidade": "g"}])
@@ -82,6 +103,53 @@ async def main():
         assert await conn.fetchval(
             "select count(*) from visit_products where visit_id = $1::uuid", r["visit_id"]) == 1
         assert sent and sent[0][0] == "5511988887777@c.us", sent
+
+        # ── validação das leituras ───────────────────────────────────────────────
+        count = lambda: conn.fetchval("select count(*) from visits")  # noqa: E731
+        sent.clear()
+        redis.media = ['{"key": "tenants/x/foto.jpg", "mimetype": "image/jpeg"}']
+        before = await count()
+
+        # impossível (pH 72): não grava, sugere 7,2, NÃO consome a fila de fotos e não avisa o cliente
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": 72})
+        assert "invalid_readings" in r and "7,2" in r["error"] and r["error"].startswith("NÃO registrei"), r
+        assert await count() == before and "k" not in redis.deleted and sent == [], (redis.deleted, sent)
+
+        # produto com quantidade impossível: idem
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": 7},
+                                 products_used=[{"nome": "Cloro", "quantidade": -5, "unidade": "g"}])
+        assert "invalid_readings" in r and await count() == before and "k" not in redis.deleted, r
+
+        # atípica (pH 9): pede confirmação, ainda não grava; depois do "sim" grava com as fotos
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": 9})
+        assert r["awaiting_confirmation"] and "fora do comum" in r["confirmation_message"], r
+        assert await count() == before and "k" not in redis.deleted
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": 9})  # o modelo não se autoconfirma
+        assert r["awaiting_confirmation"] and await count() == before
+        await process_user_reply(redis, str(tenant), "w1", "sim")
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": 9})
+        assert "visit_id" in r and await count() == before + 1, r
+        assert "k" in redis.deleted, "agora sim a fila de fotos foi consumida"
+        saved = await conn.fetchval("select checklist from visits where id = $1::uuid", r["visit_id"])
+        assert '"ph": 9' in str(saved), saved
+        redis.media, redis.deleted, sent[:] = [], [], []
+
+        # texto com vírgula é convertido e grava normalmente (sem confirmação)
+        r = await register_visit(ctx, client_name="joão", checklist={"ph": "7,4", "cloro_livre": "1,5 ppm"})
+        saved = await conn.fetchval("select checklist from visits where id = $1::uuid", r["visit_id"])
+        assert '"ph": 7.4' in str(saved) and '"cloro_livre": 1.5' in str(saved), saved
+        vid = r["visit_id"]
+
+        # update_visit: impossível não altera; atípica pede confirmação; normal altera
+        r = await update_visit(vid, ctx, checklist={"ph": 74})
+        assert "invalid_readings" in r and '"ph": 7.4' in str(await conn.fetchval("select checklist from visits where id = $1::uuid", vid))
+        r = await update_visit(vid, ctx, checklist={"ph": 5.5})
+        assert r["awaiting_confirmation"] and '"ph": 7.4' in str(await conn.fetchval("select checklist from visits where id = $1::uuid", vid))
+        await process_user_reply(redis, str(tenant), "w1", "sim")
+        r = await update_visit(vid, ctx, checklist={"ph": 5.5})
+        assert r["visit_id"] == vid and '"ph": 5.5' in str(await conn.fetchval("select checklist from visits where id = $1::uuid", vid))
+        r = await update_visit(vid, ctx, checklist={"ph": 7.2})
+        assert r["visit_id"] == vid and '"ph": 7.2' in str(await conn.fetchval("select checklist from visits where id = $1::uuid", vid))
 
         # ambiguous client -> candidates, nothing written
         before = await conn.fetchval("select count(*) from visits")

@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import asyncpg  # noqa: E402
 
+from confirmation import process_user_reply  # noqa: E402
 from tools._shared import resolve_pool_id  # noqa: E402
 from tools.billing import pool_parameter_trend, suggest_dosage  # noqa: E402
 from tools.pools import deactivate_pool, reactivate_pool, register_pool, update_pool  # noqa: E402
@@ -47,7 +48,22 @@ async def main():
         ana = await client("Ana")
         await pool(ana, "Velha", active=False)
 
-        ctx = SimpleNamespace(dependencies={"conn": conn})
+        class FakeRedis:
+            def __init__(self):
+                self.d = {}
+
+            async def get(self, k):
+                return self.d.get(k)
+
+            async def set(self, k, v, ex=None):
+                self.d[k] = v
+
+            async def delete(self, k):
+                self.d.pop(k, None)
+
+        redis = FakeRedis()
+        ctx = SimpleNamespace(dependencies={
+            "conn": conn, "redis": redis, "tenant_id": "t", "whatsapp_id": "w"})
 
         # exactly one active pool -> resolved
         assert await resolve_pool_id(conn, None, "joão") == (str(joao_pool), None), "single match"
@@ -89,6 +105,9 @@ async def main():
         assert "candidates" in r, r
         r = await suggest_dosage(ctx, client_name="zzz")
         assert "error" in r and "nenhuma piscina" in r["error"], r
+        r = await deactivate_pool(ctx, client_name="joão")
+        assert r.get("awaiting_confirmation"), r  # nothing executed yet
+        await process_user_reply(redis, "t", "w", "sim")
         r = await deactivate_pool(ctx, client_name="joão")
         assert r["status"] == "inativada", r
         r = await deactivate_pool(ctx, client_name="joão")  # already inactive

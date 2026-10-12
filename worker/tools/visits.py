@@ -5,6 +5,9 @@ import asyncpg
 from agno.run.base import RunContext
 from redis.asyncio import Redis
 
+from client_messaging import closing, greeting, guarded_client_send
+from confirmation import require_confirmation
+from readings import check_products, check_readings, readings_error, unusual_summary
 from media import presign
 
 from ._shared import (
@@ -40,7 +43,7 @@ def _build_client_summary(
     products: list[dict],
 ) -> str:
     parts = [
-        f"Olá, {client_name.split()[0]}! 🏊",
+        greeting(client_name.split()[0]),
         f"Visita técnica realizada em {visit_date.strftime('%d/%m/%Y às %H:%M')}",
         "",
     ]
@@ -55,7 +58,7 @@ def _build_client_summary(
     if notes:
         parts.append(f"Observações: {notes}")
         parts.append("")
-    parts.append("Qualquer dúvida, fale com seu técnico! 🙂")
+    parts.append(closing())
     return "\n".join(parts).strip()
 
 
@@ -69,22 +72,29 @@ async def register_visit(
     visit_date_override: str | None = None,
     products_used: list[dict] | None = None,
 ) -> dict:
-    """Registers a maintenance visit. Pass client_name (as mentioned NOW) —
-    the pool is resolved automatically; if several match you get candidates
-    back, then repeat with pool_id. No lookup needed first. Default date:
-    now; use visit_date_override (ISO 8601) only for an explicitly mentioned
-    past day. scheduled_visit_id completes an existing schedule entry
-    (only if the technician says it was scheduled; omit otherwise, never
-    look it up first). products_used:
-    [{"nome":..., "quantidade":..., "unidade":...}].
-
-    checklist keys MUST be exactly "ph", "cloro_livre", "alcalinidade"
-    (numbers) and "limpeza_filtro" (boolean) — never synonyms like "cloro";
-    other keys are ignored by suggest_dosage/pool_parameter_trend.
-
-    Pending photos/docs attach automatically; the client gets a WhatsApp
-    summary if they have a phone on file."""
+    """Registers a maintenance visit. No lookup needed first. Default date: now; visit_date_override (ISO 8601) only for an explicitly mentioned past day. scheduled_visit_id completes a schedule entry, only if the technician says it was scheduled (never look it up). products_used: [{"nome":..., "quantidade":..., "unidade":...}].
+    checklist keys MUST be exactly "ph", "cloro_livre", "alcalinidade" (numbers) and "limpeza_filtro" (boolean), never synonyms like "cloro"; other keys are ignored by suggest_dosage/pool_parameter_trend. Include ONLY the readings the technician actually reported: omit the rest (never null, 0 or false placeholders).
+    Pending photos/docs attach automatically; the client gets a WhatsApp summary if they have a phone on file."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+
+    # Leituras e produtos são validados ANTES de qualquer efeito (fila de fotos, banco, cliente): uma
+    # leitura impossível (pH 72) não grava nada e as fotos do técnico não se perdem; uma atípica (pH 9)
+    # pede confirmação.
+    product_problems = check_products(products_used)
+    if product_problems:
+        return readings_error(product_problems)
+    check = check_readings(normalize_checklist(checklist))
+    if check.impossible:
+        return readings_error(check.impossible)
+    if check.unusual:
+        pending = await require_confirmation(
+            run_context, "register_visit",
+            {"client_name": client_name, "pool_id": pool_id, "readings": check.clean},
+            f"Registrar a visita mesmo assim? {unusual_summary(check.unusual)}.",
+        )
+        if pending:
+            return pending
+
     pool_id, resolve_error = await resolve_pool_id(conn, pool_id, client_name)
     if resolve_error:
         return resolve_error
@@ -108,7 +118,7 @@ async def register_visit(
     attachments = [json.loads(entry) for entry in raw_entries]
     attachment_keys = [a["key"] for a in attachments]
     visit_date_parsed = _parse_flexible_date(visit_date_override)
-    normalized_checklist = normalize_checklist(checklist)
+    normalized_checklist = check.clean
 
     if scheduled_visit_id:
         # Completes the visit that already existed as a schedule entry,
@@ -176,19 +186,20 @@ async def register_visit(
         pool_id,
     )
 
-    # Notifying the final client is an extra, not the main operation —
-    # if their number is invalid, their WhatsApp has a problem, or WAHA
-    # fails, the already-registered visit (products, checklist, photos)
-    # must not be lost because of that. Any failure here becomes
-    # "notified: false" in the response, never an exception that
-    # propagates and drops the visit record.
-    notified = False
+    # Avisar o cliente final é um extra, não a operação principal: se o número dele for inválido,
+    # o WhatsApp falhar ou o WAHA cair, a visita já registrada (produtos, checklist, fotos) não
+    # pode se perder. Qualquer falha aqui vira "client_notification" no retorno, nunca exceção.
+    #
+    # Só sai se o técnico ligou as notificações (padrão desligado: o cliente final nunca pediu
+    # para receber mensagem do número do assistente) e respeitando ritmo e tetos diários.
+    notification = "no_phone"
     if client_row and client_row["telefone"]:
-        try:
-            client_whatsapp_id = _to_whatsapp_id(client_row["telefone"])
-            summary = _build_client_summary(
-                client_row["nome"], visit_date, normalized_checklist, notes, products
-            )
+        client_whatsapp_id = _to_whatsapp_id(client_row["telefone"])
+        summary = _build_client_summary(
+            client_row["nome"], visit_date, normalized_checklist, notes, products
+        )
+
+        async def _send():
             await send_whatsapp_message(client_whatsapp_id, summary)
             for attachment in attachments:
                 url = presign(attachment["key"])
@@ -197,15 +208,24 @@ async def register_visit(
                 else:
                     filename = attachment["key"].rsplit("/", 1)[-1]
                     await send_whatsapp_file(client_whatsapp_id, url, filename)
-            notified = True
-        except Exception as err:  # noqa: BLE001 — see comment above
+
+        try:
+            notification = await guarded_client_send(
+                run_context.dependencies.get("redis"), conn,
+                run_context.dependencies["tenant_id"], _send,
+            )
+        except Exception as err:  # noqa: BLE001 — ver comentário acima
+            notification = "error"
             print(f"falha ao notificar cliente final da visita {visit_id}: {err}")
 
     return {
         "visit_id": str(visit_id),
         "visit_date": visit_date.isoformat(),
         "attachments": len(attachment_keys),
-        "client_notified": notified,
+        "client_notified": notification == "sent",
+        # 'sent' | 'disabled' (técnico não ligou) | 'no_phone' | 'limit_daily' | 'limit_tenant'
+        # | 'busy' | 'error'. Só vale mencionar ao técnico se ele perguntar.
+        "client_notification": notification,
     }
 
 
@@ -214,9 +234,7 @@ async def list_recent_visits(
     pool_nickname_or_client: str | None = None,
     days: int = 30,
 ) -> list[dict]:
-    """Lists recently completed visits (default last 30 days), newest first.
-    Use to find the visit_id before update_visit/cancel_visit/
-    view_visit_photos. Filter by pool_nickname_or_client (partial match)."""
+    """Lists recently completed visits (default last 30 days), newest first; gives the visit_id for update_visit/cancel_visit/view_visit_photos. Filter with pool_nickname_or_client (partial)."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     rows = await conn.fetch(
         """select v.id as visit_id, v.visit_date, v.checklist, v.notes,
@@ -235,10 +253,7 @@ async def list_recent_visits(
 
 
 async def view_visit_photos(visit_id: str, run_context: RunContext) -> dict:
-    """Resends to the technician, via WhatsApp, the attachments of a
-    registered visit (list_recent_visits first for the visit_id). The ONLY
-    way to show past attachments — never claim they were sent without
-    calling this."""
+    """Resends a visit's attachments to the technician via WhatsApp (visit_id from list_recent_visits). The ONLY way to show past attachments: never claim they were sent without calling this."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
     (send_whatsapp_image,) = run_context.dependencies["send_whatsapp_image"]
     (send_whatsapp_file,) = run_context.dependencies["send_whatsapp_file"]
@@ -274,10 +289,21 @@ async def update_visit(
     checklist: dict | None = None,
     notes: str | None = None,
 ) -> dict:
-    """Corrects an already registered visit (list_recent_visits first for the
-    visit_id). Only the fields provided are changed. Doesn't notify the
-    final client again."""
+    """Corrects a registered visit (visit_id from list_recent_visits). Only the fields provided change (send only readings the technician gave, no null/0/false placeholders); the final client is not notified again."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    clean_checklist = None
+    if checklist is not None:
+        check = check_readings(normalize_checklist(checklist))
+        if check.impossible:
+            return readings_error(check.impossible)
+        if check.unusual:
+            pending = await require_confirmation(
+                run_context, "update_visit", {"visit_id": visit_id, "readings": check.clean},
+                f"Corrigir a visita mesmo assim? {unusual_summary(check.unusual)}.",
+            )
+            if pending:
+                return pending
+        clean_checklist = check.clean
     row = await conn.fetchrow(
         """update visits set
                visit_date = coalesce($2::timestamptz, visit_date),
@@ -286,7 +312,7 @@ async def update_visit(
            where id = $1 and status = 'completed'
            returning id, visit_date""",
         visit_id, _parse_flexible_date(visit_date),
-        json.dumps(normalize_checklist(checklist)) if checklist is not None else None,
+        json.dumps(clean_checklist) if clean_checklist is not None else None,
         notes,
     )
     if row is None:
@@ -295,10 +321,26 @@ async def update_visit(
 
 
 async def cancel_visit(visit_id: str, run_context: RunContext) -> dict:
-    """Cancels a visit registered by mistake (marked cancelled, history kept;
-    removed from schedule and reports). list_recent_visits first to confirm
-    the visit_id."""
+    """Cancels a visit registered by mistake (kept as cancelled; removed from schedule and reports). visit_id from list_recent_visits."""
     conn: asyncpg.Connection = run_context.dependencies["conn"]
+    info = await conn.fetchrow(
+        """select v.status, coalesce(v.visit_date, v.scheduled_date) as day, cl.name
+           from visits v join pools p on p.id = v.pool_id
+           join clients cl on cl.id = p.client_id
+           where v.id = $1""",
+        visit_id,
+    )
+    if info is None:
+        return {"error": "visita não encontrada"}
+    day = f" de {info['day'].strftime('%d/%m/%Y')}" if info["day"] else ""
+    pending = await require_confirmation(
+        run_context,
+        "cancel_visit",
+        {"visit_id": visit_id},
+        f"Cancelar a visita{day} de {info['name']}.",
+    )
+    if pending:
+        return pending
     row = await conn.fetchrow(
         "update visits set status = 'cancelled' where id = $1 returning id",
         visit_id,
