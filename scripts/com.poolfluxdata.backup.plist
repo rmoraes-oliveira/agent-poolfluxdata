@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.poolfluxdata.backup</string>
+  <key>ProgramArguments</key>
+  <array><string>/Users/rodrigo/work/playground/engineer-ai/agent-poolfluxdata/scripts/backup_pg.sh</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/usr/local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>BACKUP_EXTRA_DEST</key><string>/Users/rodrigo/Library/Mobile Documents/com~apple~CloudDocs/poolflux-backups</string>
+  </dict>
+  <!-- Todo dia às 03:15; se o Mac estiver dormindo, roda ao acordar. -->
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>15</integer></dict>
+  <key>StandardOutPath</key><string>/Users/rodrigo/poolflux-backups/backup.log</string>
+  <key>StandardErrorPath</key><string>/Users/rodrigo/poolflux-backups/backup.log</string>
+</dict>
+</plist>

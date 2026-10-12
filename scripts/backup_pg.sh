@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Backup diário do Postgres (pg_dump em formato custom) com retenção.
+# Backup do Postgres (pg_dump em formato custom) com retenção e cópia externa.
 #
 #   scripts/backup_pg.sh [DESTINO] [DIAS_DE_RETENCAO]
 #
 # Padrões: DESTINO=~/poolflux-backups, retenção=14 dias.
-# Aponte DESTINO para uma pasta sincronizada (iCloud/Drive) ou outro disco:
-# um backup no mesmo SSD não protege contra perda do notebook.
+# Cópia externa: se BACKUP_EXTRA_DEST apontar para uma pasta (ex.: iCloud Drive,
+# disco externo), o dump também é copiado para lá. Um backup só no mesmo SSD
+# não protege contra perda do notebook.
 #
-# Restaurar:  pg_restore -U poolflux -d poolfluxdata --clean --if-exists arquivo.dump
+# Restaurar: scripts/restore_pg.sh ARQUIVO.dump
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 DEST="${1:-$HOME/poolflux-backups}"
 DIAS="${2:-14}"
+EXTRA="${BACKUP_EXTRA_DEST:-}"
 COMPOSE=(docker compose --env-file .env.prod
   -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.tunnel.yml)
 
@@ -28,6 +30,21 @@ if [ ! -s "$ARQ" ]; then
   rm -f "$ARQ"
   exit 1
 fi
+# Um dump que o pg_restore não consegue listar também não serve.
+if ! "${COMPOSE[@]}" exec -T postgres pg_restore -l < "$ARQ" > /dev/null; then
+  echo "backup corrompido: $ARQ" >&2
+  exit 1
+fi
 
 find "$DEST" -name 'poolfluxdata_*.dump' -mtime +"$DIAS" -delete
 echo "ok: $ARQ ($(du -h "$ARQ" | cut -f1))"
+
+if [ -n "$EXTRA" ]; then
+  # A cópia externa não pode derrubar o backup local, mas a falha precisa aparecer no log.
+  if mkdir -p "$EXTRA" && cp "$ARQ" "$EXTRA/" \
+     && find "$EXTRA" -name 'poolfluxdata_*.dump' -mtime +"$DIAS" -delete; then
+    echo "ok: cópia externa em $EXTRA"
+  else
+    echo "AVISO: cópia externa FALHOU em $EXTRA (no macOS, o launchd precisa de Acesso Total ao Disco para /bin/bash)" >&2
+  fi
+fi

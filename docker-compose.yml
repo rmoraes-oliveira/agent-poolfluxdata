@@ -1,4 +1,3 @@
-version: "3.9"
 
 services:
   postgres:
@@ -176,6 +175,8 @@ services:
       # sem nenhum, o alerta só vai para o log do worker.
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       ALERT_WHATSAPP_ID: ${ALERT_WHATSAPP_ID:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # URL interna (rede Docker) para o worker chamar rotas do onboarding,
       # como gerar o link do Stripe Customer Portal via tool do agente.
       ONBOARDING_INTERNAL_URL: http://onboarding:3001
@@ -218,6 +219,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       ALERT_WHATSAPP_ID: ${ALERT_WHATSAPP_ID:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # Hora do dia (0-23, fuso do container) em que a rotina de geração
       # de cobrança mensal roda. Garanta TZ configurado no ambiente em
       # produção, senão isso roda no horário UTC do host.
