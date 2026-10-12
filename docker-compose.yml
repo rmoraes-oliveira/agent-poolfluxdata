@@ -102,6 +102,10 @@ services:
       # Sem isto, depois de qualquer reinício/atualização do container a sessão
       # do WhatsApp fica STOPPED até alguém iniciá-la à mão (serviço parado).
       WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      # NOWEB fala com o WhatsApp por websocket, sem Chromium: usa uma fração
+      # da RAM/CPU do WEBJS (que passava de 2 GB e 100% de CPU sob emulação
+      # amd64 no Apple Silicon). Trocar de engine exige reescanear o QR.
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
       WHATSAPP_HOOK_EVENTS: "message.any,message.ack,session.status"
       # webhook/main.py exige o header X-Webhook-Secret em toda chamada
       # (ver _verify_secret) — sem isso configurado aqui, o WAHA manda o
@@ -208,6 +212,12 @@ services:
       WAHA_BASE_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
       ONBOARDING_INTERNAL_URL: http://onboarding:3001
+      # Link citado no aviso de fim do período de teste.
+      ONBOARDING_URL: ${ONBOARDING_URL:-http://localhost:3001/assinar}
+      # Ritmo coordenado com os workers (outbound.py) e alertas de saúde da entrega.
+      REDIS_URL: redis://redis:6379/0
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      ALERT_WHATSAPP_ID: ${ALERT_WHATSAPP_ID:-}
       # Hora do dia (0-23, fuso do container) em que a rotina de geração
       # de cobrança mensal roda. Garanta TZ configurado no ambiente em
       # produção, senão isso roda no horário UTC do host.
@@ -242,6 +252,24 @@ services:
       # Comissão da plataforma sobre cada cobrança paga (application fee).
       PLATFORM_FEE_PERCENT: ${PLATFORM_FEE_PERCENT:-7}
       APP_URL: ${APP_URL:-http://localhost:3001}
+      # Painel admin (/admin). Sem as duas variáveis o painel responde 404.
+      # ADMIN_SESSION_SECRET precisa de 32+ caracteres (openssl rand -hex 32).
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-}
+      # Só para exibir a estimativa de receita recorrente no painel.
+      SUBSCRIPTION_PRICE_BRL: ${SUBSCRIPTION_PRICE_BRL:-99.90}
+      # Margem estimada no painel: câmbio para o custo de IA (em US$) e taxas do Stripe (0 = não configuradas).
+      USD_BRL_RATE: ${USD_BRL_RATE:-5.50}
+      STRIPE_FEE_PERCENT: ${STRIPE_FEE_PERCENT:-0}
+      STRIPE_FEE_FIXED_BRL: ${STRIPE_FEE_FIXED_BRL:-0}
+      # Técnico com custo de IA no mês acima disto (US$) entra em "Precisam de atenção".
+      ADMIN_AI_COST_ALERT_USD: ${ADMIN_AI_COST_ALERT_USD:-3}
+      # Fotos das visitas no painel admin (leitura do bucket interno, via /admin/foto).
+      S3_ENDPOINT_URL: http://garage:3900
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-GKdevaccesskey0000000}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-devsecretkeydevsecretkeydevsecretkey0000}
+      S3_BUCKET: ${S3_BUCKET:-poolfluxdata-media}
+      S3_REGION: ${S3_REGION:-garage}
     ports:
       - "3001:3001"
 

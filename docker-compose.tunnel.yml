@@ -1,0 +1,29 @@
+# Terceira camada para rodar em casa/notebook atrás de um Cloudflare Tunnel.
+# O túnel já entrega HTTPS, então o Caddy (e o Let's Encrypt) fica de fora.
+#
+#   docker compose --env-file .env.prod \
+#     -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.tunnel.yml \
+#     up -d --build
+#
+# O que muda em relação ao docker-compose.prod.yml:
+#  - o caddy só sobe com `--profile caddy` (ou seja, nunca neste modo);
+#  - o onboarding publica 3001 apenas em 127.0.0.1, que é para onde o
+#    cloudflared aponta. Nada fica exposto na rede local.
+# Mantenha ACME_EMAIL no .env.prod (qualquer valor): o compose de produção
+# ainda o interpola mesmo com o caddy desligado.
+# Exige Docker Compose >= 2.24 (tag !override).
+
+services:
+  caddy:
+    profiles: ["caddy"]
+
+  webhook:
+    environment:
+      # O prod força vazio. Aqui o valor do .env.prod passa a valer, para testar
+      # com o próprio número do bot (mensagens fromMe). REMOVA ao ir para
+      # técnicos reais: com isso setado, só esse número é atendido.
+      TEST_MODE_ALLOWED_WHATSAPP_ID: "${TEST_MODE_ALLOWED_WHATSAPP_ID:-}"
+
+  onboarding:
+    ports: !override
+      - "127.0.0.1:3001:3001"

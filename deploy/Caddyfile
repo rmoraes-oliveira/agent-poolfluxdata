@@ -17,5 +17,11 @@
 
 	# Landing, /assinar, /tutorial, páginas legais e as rotas /api/* (inclui
 	# os webhooks do Stripe: /api/stripe/webhook e /api/stripe/connect/webhook).
+	# /api/cobranca* é chamado só pelo worker, pela rede interna do Docker (cria e
+	# expira Checkout Sessions, sem autenticação própria): não pode ser público.
+	# /admin (painel) também só é acessível localmente, em localhost:3001/admin.
+	@interno path /api/cobranca /api/cobranca/* /admin /admin/*
+	respond @interno 404
+
 	reverse_proxy onboarding:3001
 }
