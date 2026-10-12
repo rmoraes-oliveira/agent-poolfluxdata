@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { LegalPage, Ph } from "../_legal/Legal";
+import { LegalPage } from "../_legal/Legal";
 
 export const metadata: Metadata = {
   title: "Termos de Uso — PoolFlux",
@@ -34,8 +34,8 @@ export default function Termos() {
       <ul>
         <li>A assinatura custa <strong>R$ 99,90 por mês</strong>, cobrada de forma recorrente pelo Stripe.</li>
         <li>Não há fidelidade. Você pode cancelar a qualquer momento pelo link de gerenciamento da assinatura, que o assistente envia quando você pede.</li>
-        <li>O cancelamento impede novas cobranças a partir do próximo ciclo. Reembolsos de valores já pagos: <Ph>POLÍTICA DE REEMBOLSO</Ph>.</li>
-        <li>Podemos reajustar o preço, avisando com antecedência mínima de <Ph>PRAZO, EX.: 30 DIAS</Ph>. Se não concordar, você pode cancelar antes do reajuste.</li>
+        <li>Na primeira contratação, você pode desistir em até <strong>7 dias corridos</strong> da cobrança e receber o valor de volta integralmente (art. 49 do Código de Defesa do Consumidor). Depois desse prazo, o cancelamento vale a partir do próximo ciclo, sem reembolso proporcional do período já pago. Peça o reembolso por <a href="mailto:admin@poolfluxdata.com">admin@poolfluxdata.com</a>.</li>
+        <li>Podemos reajustar o preço, avisando com antecedência mínima de <strong>30 dias</strong>, pelo WhatsApp. Se não concordar, você pode cancelar antes do reajuste.</li>
       </ul>
 
       <h2>4. Cobranças a seus clientes</h2>

@@ -408,3 +408,156 @@ create table if not exists leads (
 create unique index if not exists idx_leads_whatsapp on leads(whatsapp_id);
 create index if not exists idx_leads_status_created on leads(status, created_at desc);
 create index if not exists idx_leads_ip_created on leads(ip, created_at desc);
+
+-- tenants.cancelled_at (migration 1791100000009)
+-- Quando a conta foi cancelada: é daqui que conta o prazo de exclusão dos dados (Política de
+-- Privacidade, seção 7). Um gatilho preenche, em vez de cada ponto do código que cancela:
+-- vale para o webhook do Stripe, para o admin e para qualquer UPDATE futuro. Reativar zera.
+alter table tenants add column if not exists cancelled_at timestamptz;
+
+create or replace function set_tenant_cancelled_at() returns trigger language plpgsql as $$
+begin
+    if new.status = 'cancelado' and old.status is distinct from 'cancelado' then
+        new.cancelled_at := now();
+    elsif new.status <> 'cancelado' then
+        new.cancelled_at := null;
+    end if;
+    return new;
+end $$;
+
+drop trigger if exists trg_tenant_cancelled_at on tenants;
+create trigger trg_tenant_cancelled_at before update of status on tenants
+    for each row execute function set_tenant_cancelled_at();
+
+-- Quem já estava cancelado começa a contar a partir de hoje (não há data anterior confiável).
+update tenants set cancelled_at = now() where status = 'cancelado' and cancelled_at is null;
+
+-- migration 1791100000000 (charges-payment-method)
+-- Como a cobrança foi paga: 'stripe' (webhook do link de pagamento) ou, quando o
+-- técnico dá baixa à mão pelo agente (tool mark_charge_paid): pix, dinheiro,
+-- transferencia, cartao, outro. Idempotente: em bancos que já ganharam a coluna
+-- por ALTER manual, não faz nada.
+
+alter table charges add column if not exists payment_method text;
+
+-- migration 1791100000001 (admin-trial-usage)
+-- Painel admin: acesso experimental (trial) e consumo de IA por tenant.
+--
+-- Trial: tenants.plano = 'trial' + status 'ativo' + trial_ends_at. O scheduler
+-- suspende o tenant quando trial_ends_at passa. admin_note guarda quem é e por
+-- que ganhou o acesso.
+--
+-- llm_usage: uma linha por execução do agente (kind 'llm', com tokens e custo) e
+-- por comando respondido sem LLM (kind 'command', tokens zero) — este último
+-- mede quanto o roteador de comandos evita. cost_usd é calculado na hora de
+-- gravar (worker/usage.py), então mudar o preço do modelo depois não reescreve
+-- o histórico. Sem RLS: é dado da plataforma, lido só pelo painel admin.
+
+alter table tenants
+    add column if not exists trial_ends_at timestamptz,
+    add column if not exists admin_note    text;
+
+create table if not exists llm_usage (
+    id                  bigserial primary key,
+    tenant_id           uuid not null references tenants(id) on delete cascade,
+    kind                text not null default 'llm',      -- 'llm' | 'command'
+    model               text,
+    tool_group          text,
+    input_tokens        int not null default 0,
+    output_tokens       int not null default 0,
+    cache_read_tokens   int not null default 0,
+    cost_usd            numeric(12, 6) not null default 0,
+    created_at          timestamptz not null default now()
+);
+create index if not exists idx_llm_usage_tenant_created on llm_usage(tenant_id, created_at desc);
+create index if not exists idx_llm_usage_created on llm_usage(created_at);
+
+-- migration 1791100000002 (trial-conversion)
+-- Conversão de teste em assinatura. Um técnico em teste (plano 'trial') que paga pelo
+-- /assinar continua sendo o MESMO tenant (clientes, piscinas e histórico ficam), e o
+-- webhook do Stripe troca o plano. trial_converted_at marca quando isso aconteceu (métrica
+-- de conversão no painel admin). trial_reminder_sent_at evita repetir o lembrete de fim de
+-- teste; o painel zera o campo ao estender o teste.
+
+alter table tenants
+    add column if not exists trial_converted_at     timestamptz,
+    add column if not exists trial_reminder_sent_at timestamptz;
+
+-- migration 1791100000003 (admin-audit)
+-- Registro de auditoria do painel admin: quem (origem) consultou os dados de qual técnico,
+-- e as ações que mudam estado (criar/estender teste, suspender, login). O painel mostra
+-- dados pessoais dos clientes dos técnicos (nomes, telefones, endereços, conversas), então
+-- cada acesso a esses dados fica registrado. tenant_nome guarda o nome na hora, para o
+-- registro continuar legível se o tenant for apagado (tenant_id vira null).
+
+create table if not exists admin_audit (
+    id           bigserial primary key,
+    action       text not null,            -- ex: 'ver_conversas', 'login_ok', 'criar_teste'
+    tenant_id    uuid references tenants(id) on delete set null,
+    tenant_nome  text,
+    detail       text,
+    origin       text,
+    created_at   timestamptz not null default now()
+);
+create index if not exists idx_admin_audit_created on admin_audit(created_at desc);
+create index if not exists idx_admin_audit_tenant on admin_audit(tenant_id, created_at desc);
+
+-- migration 1791100000004 (whatsapp-safety)
+-- Proteção do número de WhatsApp do assistente (um número só atende todos os técnicos):
+--
+-- tenants.notify_clients: o assistente só manda mensagem para os CLIENTES FINAIS do técnico
+-- (resumo de visita, link de cobrança) se o técnico ligou isso. Padrão desligado: quem nunca
+-- pediu para receber e marca como spam é o sinal que mais leva ao bloqueio do número.
+--
+-- wa_outbound: cada mensagem enviada pelo assistente, casada com as confirmações de entrega do
+-- WAHA (message.ack). "cold" = o destinatário não escreveu para o número nas últimas 24 h
+-- (cliente final, ou técnico que ficou um dia sem falar). A taxa de entrega e leitura dessas
+-- mensagens frias é o alerta antecipado de bloqueio. msg_id é só o ID final da mensagem: o
+-- evento de envio e o de confirmação trazem o resto do identificador (número x lid) diferente.
+--
+-- ops_alerts: controle de repetição dos alertas operacionais (um por chave a cada N horas).
+
+alter table tenants add column if not exists notify_clients boolean not null default false;
+
+create table if not exists wa_outbound (
+    msg_id        text primary key,
+    chat_id       text not null,
+    cold          boolean not null default false,
+    sent_at       timestamptz not null default now(),
+    ack           int not null default 0,   -- 0 pendente, 1 servidor, 2 entregue, 3 lida, 4 reproduzida
+    delivered_at  timestamptz,
+    read_at       timestamptz,
+    errored_at    timestamptz
+);
+create index if not exists idx_wa_outbound_sent on wa_outbound(sent_at desc);
+
+create table if not exists ops_alerts (
+    key           text primary key,
+    last_sent_at  timestamptz not null default now()
+);
+
+-- migration 1791100000005 (messages-tenant-index)
+-- Painel admin: a lista de técnicos ordena por "última mensagem recebida" de cada tenant, e a aba
+-- de conversas pagina as mensagens do tenant do mais novo para o mais antigo. Este índice atende
+-- as duas consultas sem varrer a tabela inteira quando houver muitas mensagens.
+
+create index if not exists idx_messages_tenant_dir_created
+    on messages (tenant_id, direction, created_at desc);
+
+-- migration 1791100000006 (agent-runs)
+-- Registro de cada execução do agente (alimenta o painel admin): quais ferramentas foram chamadas,
+-- quanto demorou e se algo deu errado. Os ARGUMENTOS das ferramentas não são gravados (têm nomes,
+-- telefones e endereços); só os nomes e uma mensagem de erro curta.
+--
+-- status: 'ok' | 'tool_error' (alguma ferramenta devolveu erro) | 'failed' (a mensagem não foi
+-- processada: exceção, e foi para a DLQ). Falhas entram como kind = 'failure', separadas das
+-- execuções normais (kind = 'llm') para não inflar a contagem de uso de IA.
+
+alter table llm_usage
+    add column if not exists duration_ms int,
+    add column if not exists status      text not null default 'ok',
+    add column if not exists tools       text[],
+    add column if not exists tool_errors int not null default 0,
+    add column if not exists error       text;
+
+create index if not exists idx_llm_usage_problems on llm_usage (created_at) where status <> 'ok';

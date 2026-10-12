@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from alerts import send_ops_alert
 from billing import create_charge_and_generate_link
 from outbound import pace
+import retention
 from waha_client import send_whatsapp_message as _send_whatsapp_message
 
 # Redis compartilhado com os workers: o ritmo de envio é coordenado entre processos.
@@ -357,6 +358,38 @@ async def limpar_diario_de_alteracoes(db_pool: asyncpg.Pool):
     print(f"scheduler: limpar_diario_de_alteracoes — {removidas} ação(ões) com mais de {DIARIO_RETENCAO_DIAS} dias removida(s)")
 
 
+async def excluir_contas_encerradas(db_pool: asyncpg.Pool):
+    """Aplica o prazo de retenção da Política de Privacidade: apaga contas canceladas (ou testes vencidos
+    sem assinatura) há mais de ACCOUNT_RETENTION_DAYS. ACCOUNT_RETENTION_DRY_RUN=1 só lista, sem apagar."""
+    import boto3  # import tardio: só esta rotina usa o armazenamento
+
+    bucket = os.environ.get("S3_BUCKET", "poolfluxdata-media")
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=os.environ["S3_ENDPOINT_URL"],
+        aws_access_key_id=os.environ["S3_ACCESS_KEY"],
+        aws_secret_access_key=os.environ["S3_SECRET_KEY"],
+        region_name=os.environ.get("S3_REGION", "garage"),
+    )
+    dry = os.environ.get("ACCOUNT_RETENTION_DRY_RUN", "") == "1"
+    async with db_pool.acquire() as conn:
+        expiradas = await retention.find_expired(conn)
+        for row in expiradas:
+            tenant_id = str(row["id"])
+            if dry:
+                print(f"scheduler: excluir_contas_encerradas — [simulação] apagaria {tenant_id} ({row['nome']})")
+                continue
+            try:
+                # Mídia primeiro: se falhar, a conta continua e a próxima execução tenta de novo.
+                removed = await asyncio.to_thread(retention.delete_media, s3, bucket, tenant_id)
+                await retention.purge_tenant(conn, tenant_id, row["nome"], removed)
+                print(f"scheduler: excluir_contas_encerradas — conta {tenant_id} apagada ({removed} arquivo(s))")
+            except Exception as err:  # noqa: BLE001 — uma conta com problema não impede as outras
+                print(f"scheduler: excluir_contas_encerradas — falha em {tenant_id}: {type(err).__name__}: {err}")
+                await send_ops_alert(db_pool, f"retencao-{tenant_id}", f"⚠️ PoolFlux: não consegui apagar a conta {tenant_id} após o prazo: {type(err).__name__}")
+    print(f"scheduler: excluir_contas_encerradas — {len(expiradas)} conta(s) elegível(is){' (simulação)' if dry else ''}")
+
+
 async def verificar_saude_whatsapp(db_pool: asyncpg.Pool):
     """Alerta antecipado de bloqueio: se muitas mensagens frias das últimas 24 h não foram
     entregues (sem confirmação 'entregue' do WhatsApp), o número pode estar limitado. Ignora os
@@ -419,6 +452,13 @@ async def main():
         trigger=CronTrigger(hour=3, minute=40),
         args=[db_pool],
         id="limpar_diario_de_alteracoes",
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        excluir_contas_encerradas,
+        trigger=CronTrigger(hour=4, minute=10),
+        args=[db_pool],
+        id="excluir_contas_encerradas",
         misfire_grace_time=3600,
     )
     scheduler.add_job(

@@ -234,6 +234,15 @@ services:
       # consolidado por WhatsApp — reenviado todo dia enquanto a
       # cobrança continuar sem pagamento.
       COBRANCAS_ATRASADAS_HORA: ${COBRANCAS_ATRASADAS_HORA:-7}
+      # Exclusão dos dados de contas canceladas / testes vencidos (Política de Privacidade, seção 7).
+      # ACCOUNT_RETENTION_DRY_RUN=1 só lista no log o que seria apagado.
+      ACCOUNT_RETENTION_DAYS: ${ACCOUNT_RETENTION_DAYS:-90}
+      ACCOUNT_RETENTION_DRY_RUN: ${ACCOUNT_RETENTION_DRY_RUN:-}
+      S3_ENDPOINT_URL: http://garage:3900
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-GKdevaccesskey0000000}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-devsecretkeydevsecretkeydevsecretkey0000}
+      S3_BUCKET: ${S3_BUCKET:-poolfluxdata-media}
+      S3_REGION: ${S3_REGION:-garage}
 
   onboarding:
     build: ./onboarding

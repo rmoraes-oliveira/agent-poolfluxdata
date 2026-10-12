@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { LegalPage, Ph } from "../_legal/Legal";
+import { LegalPage } from "../_legal/Legal";
 
 export const metadata: Metadata = {
   title: "Política de Privacidade — PoolFlux",
@@ -84,8 +84,8 @@ export default function Privacidade() {
 
       <h2>7. Por quanto tempo guardamos</h2>
       <p>
-        Mantemos seus dados enquanto sua conta estiver ativa. Depois do cancelamento, eles são excluídos ou
-        anonimizados em até <Ph>PRAZO, EX.: 90 DIAS</Ph>, exceto o que precisarmos guardar para cumprir
+        Mantemos seus dados enquanto sua conta estiver ativa. Depois do cancelamento (ou do fim de um teste gratuito sem assinatura), eles são excluídos
+        automaticamente após <strong>90 dias</strong>, incluindo as fotos das visitas, exceto o que precisarmos guardar para cumprir
         obrigação legal ou para o exercício regular de direitos. Você pode pedir a exclusão antes disso, nos
         termos da seção 9. O assistente usa apenas o trecho mais recente da conversa como contexto para
         responder.
