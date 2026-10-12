@@ -9,11 +9,11 @@ import { isConvertibleTrial } from "@/lib/trial";
 
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET!;
 
-const SUSPENDED_MESSAGE = `⚠️ Não conseguimos confirmar o pagamento da sua assinatura PoolFluxData.
+const SUSPENDED_MESSAGE = `⚠️ Não conseguimos confirmar o pagamento da sua assinatura PoolFlux.
 
 Seu acesso ao agente foi suspenso temporariamente. Regularize o pagamento no link enviado por e-mail pelo Stripe para voltar a usar.`;
 
-const CANCELLED_MESSAGE = `Sua assinatura do PoolFluxData foi cancelada e o acesso ao agente foi encerrado.
+const CANCELLED_MESSAGE = `Sua assinatura do PoolFlux foi cancelada e o acesso ao agente foi encerrado.
 
 Se quiser voltar a usar, é só assinar novamente: ${process.env.ONBOARDING_URL ?? "https://poolfluxdata.com/assinar"}`;
 

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Shell } from "../_legal/Legal";
 
 export const metadata: Metadata = {
-  title: "Tutorial — como usar o PoolFluxData",
+  title: "Tutorial — como usar o PoolFlux",
   description: "Passo a passo para cadastrar clientes, registrar visitas, agendar e cobrar pelo WhatsApp.",
 };
 

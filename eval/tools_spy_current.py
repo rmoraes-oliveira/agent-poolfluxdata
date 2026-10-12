@@ -287,7 +287,7 @@ async def mark_charge_paid(client_name: str, payment_method: str,
 
 async def manage_subscription() -> dict:
     """Generates a link for the technician to manage their own
-    PoolFluxData subscription (change card, view invoices, cancel). Use
+    PoolFlux subscription (change card, view invoices, cancel). Use
     when the technician asks to see/change/cancel the subscription,
     change payment method, or ask for the invoice/receipt."""
     return _record("manage_subscription", {}, {"link": "https://example.test/portal"})

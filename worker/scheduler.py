@@ -300,7 +300,7 @@ async def lembrar_fim_do_teste(db_pool: asyncpg.Pool):
             try:
                 await send_whatsapp_message(
                     phone,
-                    f"⏳ Seu teste do PoolFluxData termina em {ate}.\n"
+                    f"⏳ Seu teste do PoolFlux termina em {ate}.\n"
                     "Para continuar sem perder seus clientes, piscinas e visitas, "
                     f"assine em {ONBOARDING_URL} (use este mesmo número de WhatsApp).",
                 )
@@ -332,7 +332,7 @@ async def encerrar_testes_vencidos(db_pool: asyncpg.Pool):
             try:
                 await send_whatsapp_message(
                     phone,
-                    "Seu período de teste do PoolFluxData terminou. 🏊\n"
+                    "Seu período de teste do PoolFlux terminou. 🏊\n"
                     "Seus clientes, piscinas e visitas ficam guardados. Para continuar "
                     f"usando, assine em {ONBOARDING_URL} (com este mesmo número de WhatsApp).",
                 )
@@ -381,7 +381,7 @@ async def verificar_saude_whatsapp(db_pool: asyncpg.Pool):
     if entrega < SAUDE_MIN_ENTREGA:
         await send_ops_alert(
             db_pool, "wa_entrega_baixa",
-            f"⚠️ PoolFluxData: só {entrega:.0%} das {total} mensagens frias das últimas 24 h foram "
+            f"⚠️ PoolFlux: só {entrega:.0%} das {total} mensagens frias das últimas 24 h foram "
             f"entregues ({row['erros']} com erro). O número do WhatsApp pode estar limitado. "
             "Reduza os envios aos clientes finais e confira o painel admin.",
         )

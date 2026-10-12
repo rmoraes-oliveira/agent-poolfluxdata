@@ -19,7 +19,7 @@ async function gerarAccountLink(tenantId: string): Promise<
   }
   if (tenant.status !== "ativo") {
     return {
-      error: "sua assinatura PoolFluxData precisa estar ativa antes de configurar o recebimento de pagamentos",
+      error: "sua assinatura PoolFlux precisa estar ativa antes de configurar o recebimento de pagamentos",
       status: 409,
     };
   }

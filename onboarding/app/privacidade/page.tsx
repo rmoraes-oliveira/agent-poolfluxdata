@@ -3,21 +3,21 @@ import type { Metadata } from "next";
 import { LegalPage, Ph } from "../_legal/Legal";
 
 export const metadata: Metadata = {
-  title: "Política de Privacidade — PoolFluxData",
-  description: "Como o PoolFluxData coleta, usa e protege dados pessoais, conforme a LGPD.",
+  title: "Política de Privacidade — PoolFlux",
+  description: "Como o PoolFlux coleta, usa e protege dados pessoais, conforme a LGPD.",
 };
 
 export default function Privacidade() {
   return (
     <LegalPage title="Política de Privacidade">
       <p>
-        Esta política explica como o PoolFluxData trata dados pessoais, em conformidade com a Lei Geral de
+        Esta política explica como o PoolFlux trata dados pessoais, em conformidade com a Lei Geral de
         Proteção de Dados (Lei nº 13.709/2018 — LGPD).
       </p>
 
       <h2>1. Quem somos</h2>
       <p>
-        O PoolFluxData é operado por <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>, com sede em <Ph>ENDEREÇO</Ph>.
+        O PoolFlux é operado por <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>, com sede em <Ph>ENDEREÇO</Ph>.
         Para qualquer assunto sobre privacidade, fale com nosso encarregado (DPO) pelo e-mail{" "}
         <a href="mailto:privacidade@poolfluxdata.com">privacidade@poolfluxdata.com</a>.
       </p>

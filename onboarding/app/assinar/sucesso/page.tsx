@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Shell } from "../../_legal/Legal";
 
 export const metadata: Metadata = {
-  title: "Assinatura confirmada — PoolFluxData",
+  title: "Assinatura confirmada — PoolFlux",
   robots: { index: false },
 };
 

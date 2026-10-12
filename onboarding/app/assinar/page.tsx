@@ -4,7 +4,7 @@ import { Shell } from "../_legal/Legal";
 import SignupForm from "./SignupForm";
 
 export const metadata: Metadata = {
-  title: "Assinar — PoolFluxData",
+  title: "Assinar — PoolFlux",
   description: "Assine o assistente de WhatsApp para técnicos de piscina por R$ 99,90 por mês.",
 };
 
@@ -20,7 +20,7 @@ export default function Assinar() {
     <Shell>
       <main className="signup">
         <aside className="plan">
-          <p className="eyebrow">Plano PoolFluxData</p>
+          <p className="eyebrow">Plano PoolFlux</p>
           <h1>O assistente de WhatsApp para técnicos de piscina.</h1>
           <div className="amount">R$ 99,90<small> /mês</small></div>
           <ul className="checks">

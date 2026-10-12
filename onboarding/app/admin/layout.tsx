@@ -1,7 +1,7 @@
 import "./admin.css";
 
 export const metadata = {
-  title: "Admin — PoolFluxData",
+  title: "Admin — PoolFlux",
   robots: { index: false, follow: false },
 };
 

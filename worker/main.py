@@ -217,7 +217,7 @@ async def _process_message_body(
         # (sem ter passado pelo onboarding ainda).
         reply = (
             f"Olá! Não encontrei seu cadastro. Para começar a usar o "
-            f"PoolFluxData, acesse {ONBOARDING_URL} e assine o serviço."
+            f"PoolFlux, acesse {ONBOARDING_URL} e assine o serviço."
         )
         await send_whatsapp_message(whatsapp_id, reply)
         return
@@ -242,7 +242,7 @@ async def _process_message_body(
                 "pagamento da assinatura para liberar o agente."
             ),
             "suspenso": (
-                f"Seu período de teste do PoolFluxData terminou. Seus clientes e "
+                f"Seu período de teste do PoolFlux terminou. Seus clientes e "
                 f"visitas ficam guardados. Para continuar, assine em {ONBOARDING_URL} "
                 f"(com este mesmo número de WhatsApp)."
                 if is_trial
@@ -366,7 +366,7 @@ async def _send_dlq_alert(
         return
 
     text = (
-        f"⚠️ PoolFluxData: mensagem caiu na DLQ após "
+        f"⚠️ PoolFlux: mensagem caiu na DLQ após "
         f"{MAX_PROCESSING_ATTEMPTS} tentativas.\n"
         f"tenant_id: {tenant_id}\nwhatsapp_id: {whatsapp_id}\nerro: {error}"
     )

@@ -10,13 +10,13 @@ export function Shell({ children, cta = true }: { children: React.ReactNode; cta
   return (
     <div className="lp">
       <header className="nav">
-        <a href="/" className="brand"><span className="brand-dot" />PoolFluxData</a>
+        <a href="/" className="brand"><span className="brand-dot" />PoolFlux</a>
         {cta && <a href="/assinar" className="btn btn-primary btn-sm">Assinar</a>}
       </header>
       {children}
       <footer className="foot">
         <div className="wrap">
-          <span>© {new Date().getFullYear()} PoolFluxData</span>
+          <span>© {new Date().getFullYear()} PoolFlux</span>
           <span className="foot-links">
             <a href="/tutorial">Tutorial</a>
             <a href="/termos">Termos de Uso</a>

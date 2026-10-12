@@ -3,22 +3,22 @@ import type { Metadata } from "next";
 import { LegalPage, Ph } from "../_legal/Legal";
 
 export const metadata: Metadata = {
-  title: "Termos de Uso — PoolFluxData",
-  description: "Condições para usar o assistente de WhatsApp PoolFluxData.",
+  title: "Termos de Uso — PoolFlux",
+  description: "Condições para usar o assistente de WhatsApp PoolFlux.",
 };
 
 export default function Termos() {
   return (
     <LegalPage title="Termos de Uso">
       <p>
-        Estes termos regulam o uso do PoolFluxData, serviço de <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>{" "}
-        (“PoolFluxData”, “nós”). Ao assinar ou usar o serviço, você (“assinante”) declara que leu e concorda
+        Estes termos regulam o uso do PoolFlux, serviço de <Ph>RAZÃO SOCIAL</Ph>, CNPJ <Ph>CNPJ</Ph>{" "}
+        (“PoolFlux”, “nós”). Ao assinar ou usar o serviço, você (“assinante”) declara que leu e concorda
         com eles e com a <a href="/privacidade">Política de Privacidade</a>.
       </p>
 
       <h2>1. O serviço</h2>
       <p>
-        O PoolFluxData é um assistente, acessado pelo WhatsApp, para técnicos de manutenção de piscinas. Ele
+        O PoolFlux é um assistente, acessado pelo WhatsApp, para técnicos de manutenção de piscinas. Ele
         permite cadastrar clientes e piscinas, registrar visitas (medições, produtos, fotos), agendar visitas,
         gerar cobranças por link de pagamento, consultar pendências e emitir relatórios e sugestões de dosagem.
       </p>
@@ -41,7 +41,7 @@ export default function Termos() {
       <h2>4. Cobranças a seus clientes</h2>
       <ul>
         <li>Os pagamentos dos seus clientes são processados pelo Stripe, por meio do Stripe Connect. Para receber, você precisa concluir o cadastro no Stripe e aceitar os termos dele.</li>
-        <li>Sobre as cobranças geradas pelo PoolFluxData incidem as taxas do Stripe e uma comissão da plataforma, hoje de <strong>7%</strong>. Podemos alterá-la com aviso prévio.</li>
+        <li>Sobre as cobranças geradas pelo PoolFlux incidem as taxas do Stripe e uma comissão da plataforma, hoje de <strong>7%</strong>. Podemos alterá-la com aviso prévio.</li>
         <li>O assistente pede sua confirmação antes de gerar uma cobrança ou enviar um link ao cliente. Confira o valor, o cliente e o vencimento antes de confirmar: você é responsável pelas cobranças que confirmar.</li>
         <li>A relação com seus clientes é sua. Cabe a você emitir documentos fiscais, recolher tributos e resolver disputas, contestações e estornos.</li>
       </ul>
@@ -80,7 +80,7 @@ export default function Termos() {
 
       <h2>9. Propriedade intelectual</h2>
       <p>
-        O software, a marca e o conteúdo do PoolFluxData pertencem a nós ou a nossos licenciadores. Você recebe
+        O software, a marca e o conteúdo do PoolFlux pertencem a nós ou a nossos licenciadores. Você recebe
         uma licença limitada, pessoal e não exclusiva para usar o serviço enquanto a assinatura estiver ativa.
       </p>
 

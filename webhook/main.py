@@ -21,7 +21,7 @@ TEST_MODE_ALLOWED_WHATSAPP_ID = os.environ.get("TEST_MODE_ALLOWED_WHATSAPP_ID")
 
 EXCHANGE_NAME = "waha.messages"
 
-app = FastAPI(title="PoolFluxData Webhook Receiver")
+app = FastAPI(title="PoolFlux Webhook Receiver")
 
 
 @app.on_event("startup")

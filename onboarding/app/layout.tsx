@@ -1,5 +1,5 @@
 export const metadata = {
-  title: "PoolFluxData",
+  title: "PoolFlux",
   description: "Assine o agente de WhatsApp para técnicos de piscina",
 };
 

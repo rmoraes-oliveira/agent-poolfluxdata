@@ -14,7 +14,7 @@ const APP_URL = process.env.APP_URL ?? "http://localhost:3001";
 // confirmado em teste real com erro 400 da API) — destination charges é
 // o padrão correto para esse modelo de negócio (plataforma intermediando
 // serviço prestado pelo técnico). Diferente de /api/stripe/checkout
-// (assinatura do técnico com a PoolFluxData) e de /api/stripe/portal
+// (assinatura do técnico com a PoolFlux) e de /api/stripe/portal
 // (gestão dessa assinatura) — três rotas, três contas/fluxos de
 // dinheiro diferentes.
 export async function POST(req: NextRequest) {

@@ -1,7 +1,7 @@
 # Comparação de modelos LLM (tool-calling)
 
 Script para comparar diferentes modelos LLM na mesma bateria de decisões
-de tool-calling do agente PoolFluxData, antes de trocar o modelo em
+de tool-calling do agente PoolFlux, antes de trocar o modelo em
 produção por custo. **Não faz parte do runtime** — não é implantado, não
 roda em `docker-compose.yml`, é só uma ferramenta de decisão.
 

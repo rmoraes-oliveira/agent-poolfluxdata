@@ -1,4 +1,4 @@
-# PoolFluxData — Agente WhatsApp para técnicos de piscina
+# PoolFlux — Agente WhatsApp para técnicos de piscina
 
 SaaS multi-tenant: cada técnico é um tenant isolado. Um único número de
 WhatsApp (WAHA, sessão única) atende todos os técnicos; o roteamento por
@@ -271,7 +271,7 @@ fora do container).
 Três fluxos de dinheiro **completamente separados**, cada um com sua
 própria conta/rota/webhook — não confundir:
 
-1. **Assinatura do técnico com a PoolFluxData** (já existia): Stripe
+1. **Assinatura do técnico com a PoolFlux** (já existia): Stripe
    Checkout na conta **principal** da plataforma, gerenciável pelo
    Customer Portal (seção acima).
 2. **Cadastro de recebimento do técnico** (novo): o técnico ganha uma
@@ -292,7 +292,7 @@ própria conta/rota/webhook — não confundir:
    `application_fee_amount` calculado automaticamente
    (`PLATFORM_FEE_PERCENT`, default 7%) retido para a plataforma. O
    dinheiro do cliente final cai direto na conta do técnico — a
-   PoolFluxData nunca segura ou repassa esse dinheiro manualmente.
+   PoolFlux nunca segura ou repassa esse dinheiro manualmente.
 
 **Confirmação de que a conta está pronta**: o Stripe manda
 `account.updated` conforme o técnico completa o onboarding; quando

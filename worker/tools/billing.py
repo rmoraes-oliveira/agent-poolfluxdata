@@ -27,7 +27,7 @@ ONBOARDING_INTERNAL_URL = os.environ.get("ONBOARDING_INTERNAL_URL", "http://onbo
 
 
 async def manage_subscription(run_context: RunContext) -> dict:
-    """Link for the technician to manage their own PoolFluxData subscription (change card, invoices, cancel)."""
+    """Link for the technician to manage their own PoolFlux subscription (change card, invoices, cancel)."""
     tenant_id: str = run_context.dependencies["tenant_id"]
 
     async with httpx.AsyncClient(base_url=ONBOARDING_INTERNAL_URL) as client:

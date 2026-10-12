@@ -1,7 +1,7 @@
 [project]
 name = "poolfluxdata-eval"
 version = "0.1.0"
-description = "Comparação de modelos LLM para tool-calling do agente PoolFluxData (não roda em produção)"
+description = "Comparação de modelos LLM para tool-calling do agente PoolFlux (não roda em produção)"
 requires-python = ">=3.13"
 dependencies = [
     "agno>=3.0.11",

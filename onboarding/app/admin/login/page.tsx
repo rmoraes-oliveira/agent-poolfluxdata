@@ -21,7 +21,7 @@ export default async function LoginPage({
 
   return (
     <>
-      <h1>PoolFluxData — Admin</h1>
+      <h1>PoolFlux — Admin</h1>
       {erro && ERRORS[erro] && <div className="msg err">{ERRORS[erro]}</div>}
       <form action={login} className="stack">
         <label>

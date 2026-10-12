@@ -1,5 +1,5 @@
 """Compara diferentes modelos LLM na mesma bateria de decisões de
-tool-calling do agente PoolFluxData — usa as tools-espiãs (mesmo
+tool-calling do agente PoolFlux — usa as tools-espiãs (mesmo
 schema/docstring das tools reais, sem banco) e o SYSTEM_PROMPT real
 importado direto de worker/agent.py, para ficar fiel ao que roda em
 produção. Não faz nenhuma chamada real a WhatsApp/Postgres/Stripe.

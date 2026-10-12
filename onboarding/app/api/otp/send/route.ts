@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
 
   await sendWhatsappText(
     whatsappId,
-    `Seu código de confirmação PoolFluxData é: ${code}\n\nVálido por ${OTP_TTL_MINUTES} minutos.`
+    `Seu código de confirmação PoolFlux é: ${code}\n\nVálido por ${OTP_TTL_MINUTES} minutos.`
   );
 
   return NextResponse.json({ status: "sent", whatsappId, conversion });

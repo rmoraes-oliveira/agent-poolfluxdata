@@ -4,7 +4,7 @@ import Reveal from "./Reveal";
 import "./landing.css";
 
 export const metadata: Metadata = {
-  title: "PoolFluxData — o assistente de WhatsApp para técnicos de piscina",
+  title: "PoolFlux — o assistente de WhatsApp para técnicos de piscina",
   description:
     "Registre visitas, agende, cobre e acompanhe seus clientes conversando no WhatsApp. R$ 99,90 por mês.",
 };
@@ -56,7 +56,7 @@ export default function Landing() {
   return (
     <main className="lp">
       <header className="nav">
-        <a href="#top" className="brand"><span className="brand-dot" />PoolFluxData</a>
+        <a href="#top" className="brand"><span className="brand-dot" />PoolFlux</a>
         <nav className="nav-links" aria-label="Seções">
           <a href="#recursos">Recursos</a>
           <a href="#como-funciona">Como funciona</a>
@@ -87,7 +87,7 @@ export default function Landing() {
             <div className="screen">
               <div className="chat-head">
                 <span className="avatar" />
-                <span>PoolFluxData<small>assistente</small></span>
+                <span>PoolFlux<small>assistente</small></span>
               </div>
               <div className="chat">
                 <div className="bubble me">
@@ -243,7 +243,7 @@ export default function Landing() {
 
       <footer className="foot">
         <div className="wrap">
-          <span>© {new Date().getFullYear()} PoolFluxData</span>
+          <span>© {new Date().getFullYear()} PoolFlux</span>
           <span className="foot-links">
             <a href="/tutorial">Tutorial</a>
             <a href="/termos">Termos de Uso</a>
