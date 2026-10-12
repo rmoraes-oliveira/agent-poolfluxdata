@@ -5,14 +5,14 @@ import LeadForm from "./LeadForm";
 
 export const metadata: Metadata = {
   title: "Teste grátis — PoolFlux",
-  description: "Peça um acesso de teste gratuito do assistente de WhatsApp para técnicos de piscina.",
+  description: "Peça 14 dias de teste gratuito do assistente de WhatsApp para técnicos de piscina.",
 };
 
 const BENEFITS = [
   "Registre visitas por texto ou áudio, direto no WhatsApp",
   "Agenda com visitas recorrentes",
   "Cobrança por link de pagamento",
-  "Sem instalar app, sem cartão e sem fidelidade",
+  "14 dias grátis, sem cartão, sem instalar app e sem fidelidade",
 ];
 
 export default function Teste() {
@@ -20,7 +20,7 @@ export default function Teste() {
     <Shell cta={false}>
       <main className="signup">
         <aside className="plan">
-          <p className="eyebrow">Teste grátis</p>
+          <p className="eyebrow">Teste grátis por 14 dias</p>
           <h1>Veja o PoolFlux funcionando com os seus clientes.</h1>
           <ul className="checks">
             {BENEFITS.map((t) => (
@@ -35,7 +35,7 @@ export default function Teste() {
           </ul>
           <div className="plan-note">
             <span>
-              Os acessos de teste são liberados aos poucos, um a um. Quer ver antes como funciona? Veja o{" "}
+              Os 14 dias de teste começam quando liberarmos o seu acesso, e eles são liberados aos poucos, um a um. Quer ver antes como funciona? Veja o{" "}
               <a href="/tutorial">tutorial</a>.
             </span>
           </div>

@@ -60,7 +60,7 @@ export default function LeadForm() {
         <div className="center-note">
           <h2>Pedido recebido! 🎉</h2>
           <p className="sub">
-            Vamos analisar e chamar você no WhatsApp <strong>{telefone}</strong> para liberar o seu acesso de teste.
+            Vamos analisar e chamar você no WhatsApp <strong>{telefone}</strong> para liberar os seus 14 dias de teste.
             Fique de olho nas mensagens.
           </p>
         </div>
@@ -70,8 +70,8 @@ export default function LeadForm() {
 
   return (
     <form className="formcard" onSubmit={submit}>
-      <h2>Quero testar de graça</h2>
-      <p className="sub">Deixe seus dados e liberamos um acesso de teste, sem custo e sem cartão.</p>
+      <h2>Quero testar por 14 dias</h2>
+      <p className="sub">Deixe seus dados e liberamos 14 dias de acesso de teste, sem custo e sem cartão.</p>
       {error && <div className="alert" role="alert">{error}</div>}
       <label className="field">
         <span>Seu nome</span>
