@@ -406,7 +406,10 @@ async def lembrar_leads_parados(db_pool: asyncpg.Pool):
     async with db_pool.acquire() as conn:
         row = await conn.fetchrow(
             """select count(*)::int as n, extract(epoch from now() - min(created_at)) / 3600 as horas
-               from leads where status = 'novo' and created_at < now() - make_interval(secs => $1)""",
+               from leads l
+               where l.status = 'novo' and l.created_at < now() - make_interval(secs => $1)
+                 -- quem já virou técnico (acesso liberado sem passar pelo botão do lead) não está "parado"
+                 and not exists (select 1 from tenant_phones tp where tp.whatsapp_id = l.whatsapp_id)""",
             LEADS_PARADOS_HORAS * 3600,
         )
     print(f"scheduler: lembrar_leads_parados — {row['n']} interessado(s) sem contato")
