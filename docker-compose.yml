@@ -234,6 +234,8 @@ services:
       # consolidado por WhatsApp — reenviado todo dia enquanto a
       # cobrança continuar sem pagamento.
       COBRANCAS_ATRASADAS_HORA: ${COBRANCAS_ATRASADAS_HORA:-7}
+      # Avisa quando um interessado do /teste fica sem contato por mais que isto (horas).
+      LEADS_ALERT_AFTER_HOURS: ${LEADS_ALERT_AFTER_HOURS:-4}
       # Exclusão dos dados de contas canceladas / testes vencidos (Política de Privacidade, seção 7).
       # ACCOUNT_RETENTION_DRY_RUN=1 só lista no log o que seria apagado.
       ACCOUNT_RETENTION_DAYS: ${ACCOUNT_RETENTION_DAYS:-90}
@@ -251,6 +253,10 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      # Aviso de novo interessado (formulário /teste) e base das URLs da imagem de compartilhamento.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
       WAHA_BASE_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}

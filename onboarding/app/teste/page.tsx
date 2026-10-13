@@ -6,6 +6,10 @@ import LeadForm from "./LeadForm";
 export const metadata: Metadata = {
   title: "Teste grátis — PoolFlux",
   description: "Peça 14 dias de teste gratuito do assistente de WhatsApp para técnicos de piscina.",
+  openGraph: {
+    title: "14 dias grátis — PoolFlux",
+    description: "Registre visitas, agende e cobre pelo WhatsApp. Sem app e sem cartão.",
+  },
 };
 
 const BENEFITS = [

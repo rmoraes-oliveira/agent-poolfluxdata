@@ -393,6 +393,32 @@ async def excluir_contas_encerradas(db_pool: asyncpg.Pool):
     print(f"scheduler: excluir_contas_encerradas — {len(expiradas)} conta(s) elegível(is){' (simulação)' if dry else ''}")
 
 
+LEADS_PARADOS_HORAS = float(os.environ.get("LEADS_ALERT_AFTER_HOURS", "4"))
+
+
+async def lembrar_leads_parados(db_pool: asyncpg.Pool):
+    """Interessados do formulário /teste que ninguém atendeu: quem recebe resposta no mesmo dia converte mais.
+    Avisa no horário comercial (8h às 20h) quando há pedido 'novo' parado há mais de LEADS_ALERT_AFTER_HOURS."""
+    from datetime import datetime
+
+    if not 8 <= datetime.now().hour < 20:
+        return
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """select count(*)::int as n, extract(epoch from now() - min(created_at)) / 3600 as horas
+               from leads where status = 'novo' and created_at < now() - make_interval(secs => $1)""",
+            LEADS_PARADOS_HORAS * 3600,
+        )
+    print(f"scheduler: lembrar_leads_parados — {row['n']} interessado(s) sem contato")
+    if row["n"]:
+        await send_ops_alert(
+            db_pool, "leads-parados",
+            f"⏰ PoolFlux: {row['n']} interessado(s) no teste sem contato há mais de {LEADS_PARADOS_HORAS:g} h "
+            f"(o mais antigo, {row['horas']:.0f} h). Libere ou responda em /admin/leads.",
+            cooldown_hours=4,
+        )
+
+
 async def verificar_saude_whatsapp(db_pool: asyncpg.Pool):
     """Alerta antecipado de bloqueio: se muitas mensagens frias das últimas 24 h não foram
     entregues (sem confirmação 'entregue' do WhatsApp), o número pode estar limitado. Ignora os
@@ -465,6 +491,13 @@ async def main():
         args=[db_pool],
         id="excluir_contas_encerradas",
         misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        lembrar_leads_parados,
+        trigger=CronTrigger(minute=20),  # de hora em hora, só em horário comercial
+        args=[db_pool],
+        id="lembrar_leads_parados",
+        misfire_grace_time=1800,
     )
     scheduler.add_job(
         verificar_saude_whatsapp,

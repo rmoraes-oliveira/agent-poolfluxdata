@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { parseLead } from "@/lib/leads";
 import { LEGAL_VERSION } from "@/lib/legal";
+import { notifyOperator } from "@/lib/notify";
 import { toWhatsappId } from "@/lib/waha";
 
 // Formulário público: sem login, então precisa de freio. Por IP e no total, contados na própria tabela.
@@ -38,10 +39,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Mesmo número de novo: não duplica e não revela se já existia.
-  await pool.query(
+  const inserted = await pool.query(
     `insert into leads (nome, whatsapp_id, cidade, n_clientes, origem, consent_version, ip, user_agent)
      values ($1, $2, $3, $4, $5, $6, $7, $8)
-     on conflict (whatsapp_id) do nothing`,
+     on conflict (whatsapp_id) do nothing
+     returning id`,
     [
       lead.nome,
       toWhatsappId(lead.national),
@@ -53,5 +55,16 @@ export async function POST(req: NextRequest) {
       req.headers.get("user-agent")?.slice(0, 300) || null,
     ]
   );
+  // Aviso na hora: quem responde no mesmo dia converte mais. Só para pedido novo (não para o repetido).
+  if (inserted.rowCount) {
+    await notifyOperator(
+      `🆕 Novo interessado no teste: ${lead.nome}` +
+        (lead.cidade ? ` (${lead.cidade})` : "") +
+        (lead.nClientes ? ` · ${lead.nClientes} clientes` : "") +
+        `\nWhatsApp: +55 ${lead.national}` +
+        (lead.origem ? `\nOrigem: ${lead.origem}` : "") +
+        `\nLibere em /admin/leads (painel local).`
+    );
+  }
   return NextResponse.json({ status: "ok" });
 }
