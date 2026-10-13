@@ -406,7 +406,9 @@ export async function getWhatsappHealth(): Promise<WhatsappHealth> {
            count(*) filter (where cold and sent_at < now() - interval '10 minutes' and ack >= 2)::int as cold_delivered,
            count(*) filter (where cold and sent_at < now() - interval '10 minutes' and ack >= 3)::int as cold_read,
            count(*) filter (where cold and errored_at is not null)::int as cold_errors
-    from wa_outbound where sent_at > now() - interval '24 hours'`);
+    from wa_outbound
+    where sent_at > now() - interval '24 hours'
+      and (chat_id like '%@c.us' or chat_id like '%@lid')`); // só 1:1: grupos e Status não confirmam entrega
   return rows[0];
 }
 

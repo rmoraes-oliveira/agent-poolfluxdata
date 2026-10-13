@@ -61,6 +61,9 @@ async def _record_outbound(pool: asyncpg.Pool, data: dict) -> None:
     chat_id = data.get("from")  # em mensagens fromMe, "from" é o chat de destino
     if not msg_id or not chat_id:
         return
+    # Grupos e Status não têm confirmação de entrega por destinatário: não entram na saúde do número.
+    if not (chat_id.endswith("@c.us") or chat_id.endswith("@lid")):
+        return
     try:
         await pool.execute(
             """insert into wa_outbound (msg_id, chat_id, cold)

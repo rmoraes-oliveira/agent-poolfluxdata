@@ -405,7 +405,9 @@ async def verificar_saude_whatsapp(db_pool: asyncpg.Pool):
                       count(*) filter (where errored_at is not null)::int as erros
                from wa_outbound
                where cold and sent_at > now() - interval '24 hours'
-                 and sent_at < now() - interval '10 minutes'"""
+                 and sent_at < now() - interval '10 minutes'
+                 -- só conversas 1:1: grupos e Status nunca trazem confirmação de entrega e derrubariam a taxa
+                 and (chat_id like '%@c.us' or chat_id like '%@lid')"""
         )
     total = row["total"]
     if total < SAUDE_MIN_AMOSTRAS:
