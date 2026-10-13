@@ -77,7 +77,7 @@ services:
   webhook:
     environment:
       RABBITMQ_URL: amqp://poolflux:${RABBITMQ_PASSWORD}@rabbitmq:5672/
-      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}@postgres:5432/poolfluxdata
       WAHA_WEBHOOK_SECRET: "${WAHA_WEBHOOK_SECRET:?defina WAHA_WEBHOOK_SECRET}"
       TEST_MODE_ALLOWED_WHATSAPP_ID: ""
     ports: !reset []
@@ -86,7 +86,7 @@ services:
   worker:
     environment:
       RABBITMQ_URL: amqp://poolflux:${RABBITMQ_PASSWORD}@rabbitmq:5672/
-      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}@postgres:5432/poolfluxdata
       WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:?defina OPENAI_API_KEY}"
       GROQ_API_KEY: "${GROQ_API_KEY:?defina GROQ_API_KEY}"
@@ -98,7 +98,7 @@ services:
 
   scheduler:
     environment:
-      DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}@postgres:5432/poolfluxdata
       WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
       ONBOARDING_URL: https://${DOMAIN}/assinar
       TZ: ${TZ:-America/Sao_Paulo}

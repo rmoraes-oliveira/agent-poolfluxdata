@@ -139,7 +139,7 @@ services:
         condition: service_healthy
     environment:
       RABBITMQ_URL: amqp://poolflux:poolflux@rabbitmq:5672/
-      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:-poolflux_app}@postgres:5432/poolfluxdata
       WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:-dev-local-secret}
       # Trava de teste manual: com isso setado, ignora qualquer mensagem
       # que não seja desse número (formato WAHA, ex: "5511999998888@c.us")
@@ -161,7 +161,7 @@ services:
         condition: service_healthy
     environment:
       RABBITMQ_URL: amqp://poolflux:poolflux@rabbitmq:5672/
-      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:-poolflux_app}@postgres:5432/poolfluxdata
       REDIS_URL: redis://redis:6379/0
       WAHA_BASE_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
@@ -209,7 +209,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://poolflux:poolflux@postgres:5432/poolfluxdata
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:-poolflux_app}@postgres:5432/poolfluxdata
       WAHA_BASE_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
       ONBOARDING_INTERNAL_URL: http://onboarding:3001

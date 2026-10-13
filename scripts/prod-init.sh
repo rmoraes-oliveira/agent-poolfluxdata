@@ -16,6 +16,7 @@ fill() { # fill CHAVE VALOR — só preenche se a chave estiver vazia
   fi
 }
 fill POSTGRES_PASSWORD "$(rand 24)"
+fill APP_DB_PASSWORD "$(rand 24)"
 fill RABBITMQ_PASSWORD "$(rand 24)"
 fill S3_ACCESS_KEY "GK$(rand 12)"
 fill S3_SECRET_KEY "$(rand 32)"

@@ -64,10 +64,7 @@ async def _record_outbound(pool: asyncpg.Pool, data: dict) -> None:
     try:
         await pool.execute(
             """insert into wa_outbound (msg_id, chat_id, cold)
-               values ($1, $2, not exists (
-                   select 1 from messages
-                   where whatsapp_id = $2 and direction = 'in'
-                     and created_at > now() - interval '24 hours'))
+               values ($1, $2, not wrote_recently($2))
                on conflict (msg_id) do nothing""",
             msg_id, chat_id,
         )

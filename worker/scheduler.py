@@ -89,14 +89,15 @@ async def gerar_cobrancas_do_dia(db_pool: asyncpg.Pool):
                           cl.name as cliente_nome
                    from pools pi
                    join clients cl on cl.id = pi.client_id
-                   where cl.billing_day = $1
+                   where pi.tenant_id = $2
+                     and cl.billing_day = $1
                      and pi.monthly_fee is not null
                      and not exists (
                          select 1 from charges c
                          where c.pool_id = pi.id
                            and date_trunc('month', c.created_at) = date_trunc('month', now())
                      )""",
-                hoje.day,
+                hoje.day, tenant_id,
             )
 
             for piscina in piscinas:
@@ -166,10 +167,12 @@ async def enviar_lembrete_agenda_do_dia(db_pool: asyncpg.Pool):
                    from visits v
                    join pools pi on pi.id = v.pool_id
                    join clients cl on cl.id = pi.client_id
-                   where v.status = 'scheduled'
+                   where v.tenant_id = $1
+                     and v.status = 'scheduled'
                      and pi.active and cl.active
                      and v.scheduled_date::date = current_date
                    order by v.scheduled_date""",
+                tenant_id,
             )
 
             if not visitas:
@@ -231,8 +234,10 @@ async def marcar_e_notificar_cobrancas_atrasadas(db_pool: asyncpg.Pool):
 
             marcadas = await conn.fetch(
                 """update charges set status = 'overdue'
-                   where status = 'pending' and due_date is not null and due_date < current_date
+                   where tenant_id = $1
+                     and status = 'pending' and due_date is not null and due_date < current_date
                    returning id""",
+                tenant_id,
             )
             total_marcadas += len(marcadas)
 
@@ -240,8 +245,9 @@ async def marcar_e_notificar_cobrancas_atrasadas(db_pool: asyncpg.Pool):
                 """select c.amount, c.due_date, cl.name as client_name
                    from charges c
                    join clients cl on cl.id = c.client_id
-                   where c.status = 'overdue'
+                   where c.tenant_id = $1 and c.status = 'overdue'
                    order by c.due_date""",
+                tenant_id,
             )
 
             if not atrasadas:
@@ -350,11 +356,8 @@ async def limpar_diario_de_alteracoes(db_pool: asyncpg.Pool):
     """Apaga do diário de alterações (change_log) o que passou da retenção. O 'antes/depois' guarda a linha
     inteira (dados do técnico e dos clientes dele), então não fica para sempre. As ações vazias saem junto."""
     async with db_pool.acquire() as conn:
-        removidas = await conn.fetchval(
-            """with del as (delete from agent_actions where created_at < now() - make_interval(days => $1) returning 1)
-               select count(*) from del""",
-            DIARIO_RETENCAO_DIAS,
-        )
+        # Função do dono do banco: atravessa todos os técnicos, o que o papel do agente (com RLS) não faz.
+        removidas = await conn.fetchval("select purge_change_log($1)", DIARIO_RETENCAO_DIAS)
     print(f"scheduler: limpar_diario_de_alteracoes — {removidas} ação(ões) com mais de {DIARIO_RETENCAO_DIAS} dias removida(s)")
 
 
