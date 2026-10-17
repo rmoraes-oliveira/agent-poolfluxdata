@@ -56,7 +56,7 @@ export default function Landing() {
   return (
     <main className="lp">
       <header className="nav">
-        <a href="#top" className="brand"><span className="brand-dot" />PoolFlux</a>
+        <a href="#top" className="brand"><img src="/icon.svg" alt="" width={28} height={28} className="brand-icon" />PoolFlux</a>
         <nav className="nav-links" aria-label="Seções">
           <a href="#recursos">Recursos</a>
           <a href="#como-funciona">Como funciona</a>

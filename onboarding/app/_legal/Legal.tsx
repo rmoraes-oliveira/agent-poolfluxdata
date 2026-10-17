@@ -10,7 +10,7 @@ export function Shell({ children, cta = true }: { children: React.ReactNode; cta
   return (
     <div className="lp">
       <header className="nav">
-        <a href="/" className="brand"><span className="brand-dot" />PoolFlux</a>
+        <a href="/" className="brand"><img src="/icon.svg" alt="" width={28} height={28} className="brand-icon" />PoolFlux</a>
         {cta && <a href="/assinar" className="btn btn-primary btn-sm">Assinar</a>}
       </header>
       {children}
