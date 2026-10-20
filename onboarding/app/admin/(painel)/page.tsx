@@ -1,11 +1,15 @@
 import Link from "next/link";
 
+import { setAiBalance } from "../actions";
+
 import { requireAdmin } from "@/lib/admin-auth";
 import { parsePage } from "@/lib/admin-data";
 import { ATTENTION_LABELS, getAttention } from "@/lib/admin-insights";
 import { moneyConfig, moneyFor, moneyForTotals, stripeFeesConfigured } from "@/lib/admin-money";
 import { parseMonth } from "@/lib/admin-month";
 import {
+  getAiBalances,
+  getPlatformDaily,
   getSituacaoCounts,
   getSummary,
   getWhatsappHealth,
@@ -16,6 +20,7 @@ import {
 } from "@/lib/admin-queries";
 import { brl, dateOnly, dateTime, int, phoneLabel, usd } from "@/lib/format";
 
+import ColumnChart from "../ColumnChart";
 import MonthNav from "../MonthNav";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +39,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const dir = sp.dir === "asc" ? "asc" : "desc";
   const cfg = moneyConfig();
 
-  const [summary, found, health, counts, attention] = await Promise.all([
+  const [summary, found, health, counts, attention, daily, balances] = await Promise.all([
     getSummary(month),
     searchTenants({ q: term, page: parsePage(sp.pagina), month, situacao, order, dir }),
     getWhatsappHealth(),
     getSituacaoCounts(),
     getAttention(month, COST_ALERT_USD),
+    getPlatformDaily(month),
+    getAiBalances(),
   ]);
   const tenants = found.rows;
   const totals = moneyForTotals(
@@ -108,37 +115,86 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         )}
       </details>
 
-      <div className="cards">
-        <div className="card"><div className="k">Técnicos ativos</div><div className="v">{summary.active}</div>
-          <div className="s">{summary.tenants_total} cadastrados · {summary.trials} em teste</div></div>
-        <div className="card"><div className="k">Assinantes pagantes</div><div className="v">{summary.paying}</div>
-          <div className="s">≈ {brl(totals.subscription)} no mês (preço do plano × pagantes)</div></div>
-        <div className="card" style={totals.margin < 0 ? { borderColor: "#b3261e" } : undefined}>
-          <div className="k">Margem estimada do mês</div><div className="v">{brl(totals.margin)}</div>
-          <div className="s">assinaturas {brl(totals.subscription)} + comissão {brl(totals.commission)} − IA {brl(totals.aiCostBrl)}{feesOn ? ` − taxas ${brl(totals.stripeFees)}` : ""}</div>
-          <div className="s">{feesOn ? "" : "taxas do Stripe não configuradas (STRIPE_FEE_PERCENT/FIXED) · "}câmbio R$ {cfg.usdBrl.toLocaleString("pt-BR")}/US$ (USD_BRL_RATE)</div></div>
-        <div className="card"><div className="k">Testes convertidos em assinatura</div>
-          <div className="v">{summary.trials_converted}<span style={{ fontSize: 14, fontWeight: 400 }}> de {summary.trials_ever}</span></div>
-          <div className="s">{summary.trials_ever > 0 ? `${Math.round((summary.trials_converted / summary.trials_ever) * 100)}% de todos os testes já criados` : "nenhum teste criado ainda"} · <Link href="/admin/testes">ver funil</Link></div></div>
-        <div className="card" style={lowDelivery ? { borderColor: "#b3261e", background: "#fde0e0" } : undefined}>
-          <div className="k">Saúde do WhatsApp (24 h)</div>
-          <div className="v">{deliveryRate === null ? "—" : `${Math.round(deliveryRate * 100)}% entregues`}</div>
-          <div className="s">{health.cold_24h} mensagens frias de {health.sent_24h} enviadas · {health.cold_read} lidas · {health.cold_errors} com erro</div>
-          <div className="s">{lowDelivery ? "⚠️ entrega baixa: o número pode estar limitado" : "fria = destinatário não escreveu nas 24 h anteriores"}</div></div>
-        <div className="card"><div className="k">Mensagens recebidas (mês)</div><div className="v">{int(summary.msgs_month)}</div>
-          <div className="s">{int(summary.llm_runs_month)} com IA · {int(summary.commands_month)} sem IA</div></div>
-        <div className="card" style={summary.failed_month > 0 ? { borderColor: "#b3261e" } : undefined}>
-          <div className="k">Execuções do agente (mês)</div>
-          <div className="v">{int(runsTotal)}</div>
-          <div className="s">{summary.failed_month} não processadas · {summary.tool_err_runs_month} com erro de ferramenta · média {(summary.avg_ms_month / 1000).toFixed(1).replace(".", ",")} s</div></div>
-        <div className="card"><div className="k">Tokens de IA (mês)</div><div className="v">{int(summary.tokens_month)}</div>
-          <div className="s">custo {usd(summary.cost_month)}</div></div>
-        <div className="card"><div className="k">Cobranças pagas no mês (clientes finais)</div><div className="v">{brl(summary.paid_month)}</div>
-          <div className="s">comissão de {cfg.platformFeePct}% ≈ {brl(totals.commission)}</div></div>
-      </div>
+      <section className="sec">
+        <h2>Receita</h2>
+        <div className="cards hero">
+          <div className="card big" style={totals.margin < 0 ? { borderColor: "#b3261e" } : undefined}>
+            <div className="k">Margem estimada do mês</div><div className="v">{brl(totals.margin)}</div>
+            <div className="s">assinaturas {brl(totals.subscription)} + comissão {brl(totals.commission)} − IA {brl(totals.aiCostBrl)}{feesOn ? ` − taxas ${brl(totals.stripeFees)}` : ""}</div>
+            <div className="s">{feesOn ? "" : "taxas do Stripe não configuradas (STRIPE_FEE_PERCENT/FIXED) · "}câmbio R$ {cfg.usdBrl.toLocaleString("pt-BR")}/US$</div></div>
+          <div className="card big"><div className="k">Assinantes pagantes</div><div className="v">{summary.paying}</div>
+            <div className="s">≈ {brl(totals.subscription)} no mês (preço do plano × pagantes)</div></div>
+          <div className="card big"><div className="k">Técnicos ativos</div><div className="v">{summary.active}</div>
+            <div className="s">{summary.tenants_total} cadastrados · {summary.trials} em teste</div></div>
+        </div>
+        <div className="cards">
+          <div className="card"><div className="k">Cobranças pagas no mês (clientes finais)</div><div className="v">{brl(summary.paid_month)}</div>
+            <div className="s">comissão de {cfg.platformFeePct}% ≈ {brl(totals.commission)}</div></div>
+          <div className="card"><div className="k">Testes convertidos em assinatura</div>
+            <div className="v">{summary.trials_converted}<span className="of"> de {summary.trials_ever}</span></div>
+            <div className="meter"><span style={{ width: `${summary.trials_ever > 0 ? (summary.trials_converted / summary.trials_ever) * 100 : 0}%` }} /></div>
+            <div className="s">{summary.trials_ever > 0 ? `${Math.round((summary.trials_converted / summary.trials_ever) * 100)}% de todos os testes` : "nenhum teste criado ainda"} · <Link href="/admin/funil?aba=testes">ver funil</Link></div></div>
+          <div className="card" style={lowDelivery ? { borderColor: "#b3261e", background: "#fde0e0" } : undefined}>
+            <div className="k">Saúde do WhatsApp (24 h)</div>
+            <div className="v">{deliveryRate === null ? "—" : `${Math.round(deliveryRate * 100)}% entregues`}</div>
+            <div className="meter"><span className={lowDelivery ? "bad" : undefined} style={{ width: `${deliveryRate === null ? 0 : deliveryRate * 100}%` }} /></div>
+            <div className="s">{health.cold_24h} frias de {health.sent_24h} enviadas · {health.cold_read} lidas · {health.cold_errors} com erro</div>
+            <div className="s">{lowDelivery ? "⚠️ entrega baixa: o número pode estar limitado" : "fria = destinatário não escreveu nas 24 h anteriores"}</div></div>
+        </div>
+      </section>
 
-      <h2>Técnicos{term ? ` — busca por "${term}"` : ""} <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>· números de {month.label}</span></h2>
-      <p className="row" style={{ gap: 8 }}>
+      <section className="sec">
+        <h2>Uso e IA <span className="muted sub">· {month.label}</span></h2>
+        <div className="charts">
+          <ColumnChart title="Mensagens recebidas por dia" data={daily.map((d) => ({ label: d.day, value: d.msgs }))} format={(n) => int(Math.round(n))} />
+          <ColumnChart title="Custo de IA por dia" data={daily.map((d) => ({ label: d.day, value: d.cost }))} format={(n) => usd(n)} />
+        </div>
+        <div className="cards">
+          <div className="card"><div className="k">Mensagens recebidas (mês)</div><div className="v">{int(summary.msgs_month)}</div>
+            <div className="s">{int(summary.llm_runs_month)} com IA · {int(summary.commands_month)} sem IA</div></div>
+          <div className="card" style={summary.failed_month > 0 ? { borderColor: "#b3261e" } : undefined}>
+            <div className="k">Execuções do agente (mês)</div><div className="v">{int(runsTotal)}</div>
+            <div className="s">{summary.failed_month} não processadas · {summary.tool_err_runs_month} com erro de ferramenta · média {(summary.avg_ms_month / 1000).toFixed(1).replace(".", ",")} s</div></div>
+          <div className="card"><div className="k">Tokens de IA (mês)</div><div className="v">{int(summary.tokens_month)}</div>
+            <div className="s">custo {usd(summary.cost_month)}</div></div>
+        </div>
+      </section>
+
+      <section className="sec">
+        <h2>Saldo de IA <span className="muted sub">· estimado (OpenAI e Groq não têm API de saldo)</span></h2>
+        <div className="cards">
+          {balances.map((b) => {
+            const low = b.estimated !== null && ((b.daysLeft !== null && b.daysLeft < 7) || b.estimated < 2);
+            return (
+              <div key={b.provider} className="card" style={low ? { borderColor: "#b3261e", background: "#fde0e0" } : undefined}>
+                <div className="k">{b.label}</div>
+                <div className="v">{b.estimated === null ? "—" : usd(b.estimated)}</div>
+                <div className="s">
+                  {b.estimated === null
+                    ? "informe o saldo do painel do provedor para começar"
+                    : `${usd(b.informed ?? 0)} em ${dateTime(b.asOf)} − ${usd(b.spent)} gastos desde então`}
+                </div>
+                <div className="s">
+                  {b.daysLeft === null ? "ritmo: sem gasto nos últimos 7 dias" : `ritmo ${usd(b.perDay)}/dia · dura ~${Math.floor(b.daysLeft)} dia(s)`}
+                  {low ? " · ⚠️ saldo baixo" : ""}
+                </div>
+                <form action={setAiBalance} className="row" style={{ marginTop: 10, gap: 8 }}>
+                  <input type="hidden" name="provider" value={b.provider} />
+                  <input name="balance" inputMode="decimal" placeholder="saldo atual (US$)" required style={{ width: 150 }} />
+                  <button className="btn ghost" type="submit">Atualizar</button>
+                </form>
+              </div>
+            );
+          })}
+        </div>
+        <p className="muted" style={{ marginTop: 10 }}>
+          Informe o saldo que o painel do provedor mostra; o painel desconta o gasto registrado depois disso. Uso fora do
+          agente (testes, outras chaves) não entra na conta: recalibre de vez em quando.
+        </p>
+      </section>
+
+      <h2 className="sec">Técnicos{term ? ` — busca por "${term}"` : ""} <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>· números de {month.label}</span></h2>
+      <p className="row" style={{ gap: 8, margin: "0 0 16px" }}>
         {[["", "Todos"] as [string, string], ...SITUACAO_OPTIONS].map(([key, label]) => {
           const n = key === "" ? counts.total : counts[key];
           const active = key === situacao;
@@ -150,7 +206,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           );
         })}
       </p>
-      <form method="get" action="/admin" className="row" style={{ marginBottom: 10 }}>
+      <form method="get" action="/admin" className="row" style={{ marginBottom: 18, gap: 12 }}>
         <input name="q" defaultValue={term} maxLength={60} placeholder="Buscar por nome ou celular" style={{ minWidth: 280 }} />
         {situacao && <input type="hidden" name="situacao" value={situacao} />}
         {order && <input type="hidden" name="ordem" value={order} />}
@@ -202,7 +258,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </tbody>
         </table>
       </div>
-      <p className="row muted">
+      <p className="row muted" style={{ margin: "16px 0", gap: 14 }}>
         {found.total === 0 ? "0 técnicos" : `${from}–${to} de ${found.total} técnico(s)`} · página {found.page} de {found.pages}
         {found.page > 1 && <Link href={href({ pagina: String(found.page - 1) })}>← anterior</Link>}
         {found.page < found.pages && <Link href={href({ pagina: String(found.page + 1) })}>próxima →</Link>}

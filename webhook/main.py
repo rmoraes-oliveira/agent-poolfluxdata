@@ -6,6 +6,8 @@ import aio_pika
 import asyncpg
 from fastapi import FastAPI, Header, HTTPException, Request
 
+from optout import is_opt_out
+
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 WAHA_WEBHOOK_SECRET = os.environ["WAHA_WEBHOOK_SECRET"]
@@ -118,6 +120,27 @@ async def _resolve_tenant_id(pool: asyncpg.Pool, whatsapp_id: str) -> str | None
         return str(row["tenant_id"]) if row else None
 
 
+async def _record_prospect_reply(pool: asyncpg.Pool, whatsapp_id: str, data: dict) -> bool:
+    """Se o número é de um prospect (abordagem fria) e NÃO é técnico, guarda a resposta e devolve
+    True: o agente não deve responder. Falha de banco devolve False só depois de logar — nesse caso
+    o fluxo normal segue (o mesmo comportamento de antes desta tabela)."""
+    try:
+        row = await pool.fetchrow(
+            """update prospects
+               set replied_at = now(), reply_count = reply_count + 1, last_reply = $2,
+                   opted_out_at = case when $3 then coalesce(opted_out_at, now()) else opted_out_at end,
+                   opt_out_source = case when $3 and opted_out_at is null then 'auto' else opt_out_source end,
+                   handled = handled or ($3 and opted_out_at is null)
+               where whatsapp_id = $1
+               returning whatsapp_id""",
+            whatsapp_id, (data.get("body") or "")[:500] or "[mídia]", is_opt_out(data.get("body")),
+        )
+        return row is not None
+    except Exception as err:  # noqa: BLE001
+        print(f"falha ao checar prospect: {err}", flush=True)
+        return False
+
+
 @app.post("/webhook/waha")
 async def waha_webhook(
     request: Request,
@@ -163,6 +186,10 @@ async def waha_webhook(
         return {"status": "ignored", "reason": "test_mode_whatsapp_id_mismatch"}
 
     tenant_id = await _resolve_tenant_id(request.app.state.db_pool, whatsapp_id)
+
+    # Prospect = alguém que recebeu abordagem fria do próprio número. Só vale se ainda não for técnico.
+    if tenant_id is None and await _record_prospect_reply(request.app.state.db_pool, whatsapp_id, data):
+        return {"status": "ignored", "reason": "prospect"}
 
     if tenant_id is None:
         # Número não cadastrado — publica em fila separada de onboarding

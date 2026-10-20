@@ -168,10 +168,62 @@ export async function setLeadStatus(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = String(formData.get("leadId") ?? "");
   const status = String(formData.get("status") ?? "");
-  if (!UUID.test(id) || !["novo", "contatado", "descartado"].includes(status)) redirect("/admin/leads");
+  if (!UUID.test(id) || !["novo", "contatado", "descartado"].includes(status)) redirect("/admin/funil?aba=interessados");
   // 'convertido' só nasce de createTrial; aqui não se mexe em quem já virou técnico.
   await getPool().query(`update leads set status = $2 where id = $1 and status <> 'convertido'`, [id, status]);
   await audit("lead_status", null, `${status}`);
-  revalidatePath("/admin/leads");
-  redirect("/admin/leads");
+  revalidatePath("/admin/funil");
+  redirect("/admin/funil?aba=interessados");
+}
+
+export async function setProspectHandled(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const id = String(formData.get("whatsappId") ?? "");
+  const handled = String(formData.get("handled") ?? "") === "1";
+  if (!/^55\d{10,11}@c\.us$/.test(id)) redirect("/admin/funil?aba=prospeccao");
+  await getPool().query("update prospects set handled = $2 where whatsapp_id = $1", [id, handled]);
+  await audit("prospect_tratada", null, handled ? "tratada" : "reaberta");
+  revalidatePath("/admin/funil");
+  redirect("/admin/funil?aba=prospeccao");
+}
+
+export async function markProspectsContacted(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const ids = formData.getAll("whatsappId").map(String).filter((id) => /^55\d{10,11}@c\.us$/.test(id)).slice(0, 200);
+  if (ids.length > 0) {
+    await getPool().query(
+      "update prospects set contacted_at = now() where whatsapp_id = any($1::text[]) and contacted_at is null",
+      [ids]
+    );
+    await audit("prospects_abordados", null, `${ids.length}`);
+  }
+  revalidatePath("/admin/funil");
+  redirect("/admin/funil?aba=prospeccao");
+}
+
+export async function setProspectOptOut(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const id = String(formData.get("whatsappId") ?? "");
+  const out = String(formData.get("out") ?? "") === "1";
+  if (!/^55\d{10,11}@c\.us$/.test(id)) redirect("/admin/funil?aba=prospeccao");
+  await getPool().query(
+    out
+      ? "update prospects set opted_out_at = coalesce(opted_out_at, now()), opt_out_source = coalesce(opt_out_source, 'manual'), handled = true where whatsapp_id = $1"
+      : "update prospects set opted_out_at = null, opt_out_source = null where whatsapp_id = $1",
+    [id]
+  );
+  await audit(out ? "prospect_saiu" : "prospect_voltou", null);
+  revalidatePath("/admin/funil");
+  redirect("/admin/funil?aba=prospeccao");
+}
+
+export async function setAiBalance(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const provider = String(formData.get("provider") ?? "");
+  const value = Number(String(formData.get("balance") ?? "").replace(",", "."));
+  if (!["openai", "groq"].includes(provider) || !Number.isFinite(value) || value < 0 || value > 100000) redirect("/admin");
+  await getPool().query("insert into ai_balances (provider, balance_usd) values ($1, $2)", [provider, value]);
+  await audit("saldo_ia", null, provider);
+  revalidatePath("/admin");
+  redirect("/admin");
 }

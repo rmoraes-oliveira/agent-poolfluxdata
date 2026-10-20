@@ -33,3 +33,57 @@
 .adm .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
 .adm .muted { color: #5b6b78; }
 .adm .bar-cell { display: inline-block; height: 8px; background: #0b6e99; border-radius: 4px; vertical-align: middle; min-width: 1px; }
+
+/* Dashboard: seções, destaque, medidores e gráficos */
+.adm .sec { margin-top: 32px; }
+.adm .sec h2, .adm h2.sec { margin: 0 0 12px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: #5b6b78; }
+.adm .sec .sub { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.adm .cards + .cards, .adm .charts + .cards { margin-top: 16px; }
+.adm .cards { gap: 16px; }
+.adm .card { padding: 16px 18px; }
+.adm .card .v { font-size: 24px; font-variant-numeric: tabular-nums; margin-top: 4px; }
+.adm .card .s { line-height: 1.4; margin-top: 4px; }
+.adm .card .of { font-size: 14px; font-weight: 400; color: #5b6b78; }
+.adm .cards.hero { grid-template-columns: 1.6fr 1fr 1fr; }
+.adm .card.big .v { font-size: 36px; line-height: 1.15; }
+.adm .meter { height: 6px; border-radius: 3px; background: #e7eef2; margin: 8px 0 4px; overflow: hidden; }
+.adm .meter span { display: block; height: 100%; background: #2a78d6; border-radius: 3px; }
+.adm .meter span.bad { background: #b3261e; }
+.adm .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.adm figure.chart { margin: 0; background: #fff; border: 1px solid #d5dde3; border-radius: 10px; padding: 14px 16px 10px; }
+.adm figure.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: #5b6b78; margin-bottom: 6px; }
+.adm figure.chart figcaption strong { font-size: 16px; color: #12202b; font-variant-numeric: tabular-nums; }
+.adm figure.chart svg { width: 100%; height: auto; display: block; }
+.adm figure.chart .grid { stroke: #edf1f4; }
+.adm figure.chart .axis { stroke: #b8c4cc; }
+.adm figure.chart .tick { font-size: 10px; fill: #5b6b78; }
+.adm figure.chart .peak { font-size: 11px; font-weight: 600; fill: #12202b; }
+.adm figure.chart .col { fill: #2a78d6; }
+.adm figure.chart rect:hover + .col { fill: #1c5aa6; }
+.adm figure.chart details { margin-top: 6px; font-size: 12px; color: #5b6b78; }
+.adm figure.chart details summary { cursor: pointer; }
+.adm figure.chart details table { margin-top: 6px; white-space: normal; }
+.adm figure.chart details td { padding: 3px 8px; }
+@media (max-width: 800px) { .adm .cards.hero { grid-template-columns: 1fr; } }
+
+/* Barras horizontais (ranking simples) */
+.adm .hbars { display: grid; gap: 8px; }
+.adm .hrow { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
+.adm .hrow .hl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm .hrow .meter { margin: 0; height: 8px; }
+.adm .hrow .hv { font-variant-numeric: tabular-nums; color: #5b6b78; font-size: 12px; }
+
+/* Respiro da seção Técnicos (título, filtros, tabela e rodapé) */
+.adm h2.sec { margin: 44px 0 14px; }
+.adm .sec + h2.sec, .adm .charts + h2.sec { margin-top: 44px; }
+.adm .tablewrap table th, .adm .tablewrap table td { padding: 11px 14px; }
+.adm .tablewrap table th { white-space: nowrap; }
+.adm .tag { padding: 3px 10px; }
+.adm p.muted { line-height: 1.5; }
+
+/* Abas do Funil */
+.adm nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid #d5dde3; margin: 36px 0 24px; }
+.adm nav.tabs a { padding: 10px 18px; border-radius: 8px 8px 0 0; color: #5b6b78; font-weight: 600; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; }
+.adm nav.tabs a:hover { background: #f1f5f8; text-decoration: none; }
+.adm nav.tabs a.on { color: #12202b; background: #fff; border-color: #d5dde3; }
+.adm nav.tabs .badge { display: inline-block; margin-left: 8px; min-width: 20px; padding: 0 6px; border-radius: 99px; background: #0b6e99; color: #fff; font-size: 12px; text-align: center; font-weight: 600; }

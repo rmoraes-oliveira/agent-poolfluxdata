@@ -412,3 +412,72 @@ export async function getWhatsappHealth(): Promise<WhatsappHealth> {
   return rows[0];
 }
 
+
+export interface PlatformDay {
+  day: string;
+  msgs: number;
+  cost: number;
+}
+
+/** Mensagens recebidas e custo de IA por dia, somando todos os técnicos (mesma lógica de getDailyUsage). */
+export async function getPlatformDaily(month: MonthSel): Promise<PlatformDay[]> {
+  const sp = "at time zone 'America/Sao_Paulo'";
+  const { rows } = await getPool().query(
+    `with bounds as (
+       select (${monthStart(1, 2)} ${sp})::date as first_day,
+              (${monthEnd(1, 2)} ${sp})::date - 1 as last_day,
+              (now() ${sp})::date as today),
+     days as (
+       select generate_series(first_day, least(last_day, today), interval '1 day')::date as day from bounds),
+     m as (
+       select (created_at ${sp})::date as day, count(*) as msgs from messages
+       where direction = 'in' and ${inMonth("created_at", 1, 2)} group by 1),
+     u as (
+       select (created_at ${sp})::date as day, sum(cost_usd) as cost
+       from llm_usage where ${inMonth("created_at", 1, 2)} group by 1)
+     select to_char(days.day, 'DD/MM') as day, coalesce(m.msgs, 0)::int as msgs, coalesce(u.cost, 0)::float8 as cost
+     from days left join m using (day) left join u using (day)
+     order by days.day`,
+    [month.year, month.month]
+  );
+  return rows;
+}
+
+export interface AiBalance {
+  provider: "openai" | "groq";
+  label: string;
+  informed: number | null; // último saldo informado (US$)
+  asOf: Date | null;
+  spent: number; // gasto registrado depois de asOf (US$)
+  estimated: number | null; // informed - spent
+  perDay: number; // média de gasto dos últimos 7 dias (US$/dia)
+  daysLeft: number | null;
+}
+
+// OpenAI = execuções do agente (kind 'llm'); Groq = transcrições de áudio (kind 'transcription').
+const AI_PROVIDERS: { provider: "openai" | "groq"; label: string; kind: string }[] = [
+  { provider: "openai", label: "OpenAI", kind: "llm" },
+  { provider: "groq", label: "Groq", kind: "transcription" },
+];
+
+export async function getAiBalances(): Promise<AiBalance[]> {
+  const pool = getPool();
+  return Promise.all(
+    AI_PROVIDERS.map(async ({ provider, label, kind }) => {
+      const { rows } = await pool.query<{ balance: number | null; as_of: Date | null; spent: number; week: number }>(
+        `with last as (select balance_usd, as_of from ai_balances where provider = $1 order by as_of desc limit 1)
+         select (select balance_usd::float8 from last) as balance, (select as_of from last) as as_of,
+                coalesce((select sum(cost_usd) from llm_usage where kind = $2 and created_at > (select as_of from last)), 0)::float8 as spent,
+                coalesce((select sum(cost_usd) from llm_usage where kind = $2 and created_at > now() - interval '7 days'), 0)::float8 as week`,
+        [provider, kind]
+      );
+      const r = rows[0];
+      const estimated = r.balance === null ? null : Math.max(0, r.balance - r.spent);
+      const perDay = r.week / 7;
+      return {
+        provider, label, informed: r.balance, asOf: r.as_of, spent: r.spent, estimated, perDay,
+        daysLeft: estimated !== null && perDay > 0 ? estimated / perDay : null,
+      };
+    })
+  );
+}

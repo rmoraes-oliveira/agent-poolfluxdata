@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
         (lead.nClientes ? ` · ${lead.nClientes} clientes` : "") +
         `\nWhatsApp: +55 ${lead.national}` +
         (lead.origem ? `\nOrigem: ${lead.origem}` : "") +
-        `\nLibere em /admin/leads (painel local).`
+        `\nLibere em /admin/funil?aba=interessados (painel local).`
     );
   }
   return NextResponse.json({ status: "ok" });
