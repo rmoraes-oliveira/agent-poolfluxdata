@@ -152,13 +152,14 @@ def presign(key: str) -> str:
     )
 
 
-async def download_and_transcribe_audio(media_url: str) -> str:
+async def download_and_transcribe_audio(media_url: str) -> tuple[str, float]:
     """Baixa um áudio do WAHA (URL autenticada) e transcreve via Whisper
     hospedado na Groq (não OpenAI — ver comentário no topo do módulo).
 
     O áudio em si não é persistido — só a transcrição em texto importa
     aqui, que passa a ser tratada como se o técnico tivesse digitado a
     mensagem (permite comandos por voz: "registrar visita, pH 7.2...").
+    Devolve (texto, duração em segundos).
     """
     async with httpx.AsyncClient() as client:
         resp = await client.get(
@@ -176,5 +177,7 @@ async def download_and_transcribe_audio(media_url: str) -> str:
         model=GROQ_WHISPER_MODEL,
         file=audio_file,
         language="pt",
+        # verbose_json devolve a duração do áudio, que é o que a Groq cobra (registrada em llm_usage).
+        response_format="verbose_json",
     )
-    return transcription.text
+    return transcription.text, float(getattr(transcription, "duration", 0) or 0)

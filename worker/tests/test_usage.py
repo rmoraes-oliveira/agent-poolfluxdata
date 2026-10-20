@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from usage import compute_cost_usd, record_failure, record_usage, summarize_tools  # noqa: E402
+from usage import compute_audio_cost_usd, compute_cost_usd, record_failure, record_usage, summarize_tools  # noqa: E402
 
 
 class FakeConn:
@@ -125,7 +125,16 @@ async def main():
     assert len(pool.rows) == 1
     await record_failure(FakePool(fail=True), "t1", ValueError("x"))  # nunca propaga
 
+    # Transcrição Groq: US$ 0,04/h de áudio, mínimo de 10 s por requisição, modelo desconhecido = 0.
+    assert compute_audio_cost_usd("whisper-large-v3-turbo", 3600) == 0.04
+    assert compute_audio_cost_usd("whisper-large-v3-turbo", 3) == compute_audio_cost_usd("whisper-large-v3-turbo", 10)
+    assert compute_audio_cost_usd("modelo-x", 60) == 0.0
+    conn = FakeConn()
+    await record_usage(conn, "t1", kind="transcription", model="whisper-large-v3-turbo", audio_seconds=30)
+    assert conn.rows and conn.rows[0][1] == "transcription" and conn.rows[0][7] == compute_audio_cost_usd("whisper-large-v3-turbo", 30)
+
     print("OK — usage recording checks passed")
 
 
 asyncio.run(main())
+

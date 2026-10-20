@@ -13,10 +13,11 @@ from media import (
     AttachmentTooLargeError,
     download_and_store_media,
     download_and_transcribe_audio,
+    GROQ_WHISPER_MODEL,
     ensure_bucket,
 )
 from waha_client import send_whatsapp_file, send_whatsapp_image, send_whatsapp_message
-from usage import record_failure
+from usage import record_failure, record_usage
 
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -144,7 +145,8 @@ _ATTACHMENT_MEDIA_TYPES = [
 
 
 async def _handle_incoming_media(
-    redis: Redis, tenant_id: str, whatsapp_id: str, event_payload: dict
+    redis: Redis, tenant_id: str, whatsapp_id: str, event_payload: dict,
+    audio_usage: list[float] | None = None,
 ) -> tuple[bool, str]:
     """Se a mensagem recebida contém mídia, trata de acordo com o tipo.
 
@@ -167,7 +169,9 @@ async def _handle_incoming_media(
         return False, ""
 
     if mimetype.startswith("audio/"):
-        transcription = await download_and_transcribe_audio(media_url)
+        transcription, seconds = await download_and_transcribe_audio(media_url)
+        if audio_usage is not None:
+            audio_usage.append(seconds)
         return True, transcription
 
     for prefix, emoji, label in _ATTACHMENT_MEDIA_TYPES:
@@ -267,8 +271,9 @@ async def _process_message_body(
     # de mensagens da mesma conversa mesmo com múltiplos workers.
     lock_key = f"lock:tenant:{tenant_id}"
     async with redis.lock(lock_key, timeout=30):
+        audio_usage: list[float] = []
         should_continue, text = await _handle_incoming_media(
-            redis, tenant_id, whatsapp_id, event_payload
+            redis, tenant_id, whatsapp_id, event_payload, audio_usage
         )
         if not should_continue:
             # Era mídia tratada dentro da função (foto empilhada, ou
@@ -291,6 +296,12 @@ async def _process_message_body(
                        values ($1, $2, 'in', $3, $4)""",
                     tenant_id, whatsapp_id, text, json.dumps(raw_event),
                 )
+
+                # Custo da transcrição (Groq): fica em llm_usage para o saldo estimado do painel.
+                for seconds in audio_usage:
+                    await record_usage(
+                        conn, tenant_id, kind="transcription", model=GROQ_WHISPER_MODEL, audio_seconds=seconds
+                    )
 
                 reply = await handle_message(
                     conn=conn,

@@ -17,6 +17,22 @@ PRICES_PER_MILLION = {
 }
 
 
+# Transcrição na Groq: US$ por hora de áudio, com cobrança mínima de 10 s por requisição.
+# Fonte: página de preços da Groq (conferir em groq.com/pricing).
+AUDIO_PRICE_PER_HOUR = {
+    "whisper-large-v3-turbo": 0.04,
+    "whisper-large-v3": 0.111,
+}
+AUDIO_MIN_BILLED_SECONDS = 10
+
+
+def compute_audio_cost_usd(model: str, seconds: float) -> float:
+    price = AUDIO_PRICE_PER_HOUR.get(model)
+    if price is None:
+        return 0.0
+    return round(max(float(seconds or 0), AUDIO_MIN_BILLED_SECONDS) * price / 3600, 6)
+
+
 def compute_cost_usd(model: str, input_tokens, output_tokens, cache_read_tokens) -> float:
     """input_tokens já INCLUI os tokens lidos do cache (formato da OpenAI: o log
     mostra cache_read_tokens sempre menor que input_tokens), então o cache é
@@ -123,11 +139,16 @@ async def record_usage(
     tools: list[str] | None = None,
     tool_errors: int = 0,
     error: str | None = None,
+    audio_seconds: float | None = None,
 ) -> None:
     """Grava uma linha de uso. Nunca derruba a resposta ao técnico: o INSERT roda
     num savepoint (transação aninhada), então uma falha aqui não aborta a
     transação da mensagem."""
-    cost = compute_cost_usd(model or "", input_tokens, output_tokens, cache_read_tokens)
+    if kind == "transcription":
+        cost = compute_audio_cost_usd(model or "", audio_seconds or 0)
+        duration_ms = int((audio_seconds or 0) * 1000)
+    else:
+        cost = compute_cost_usd(model or "", input_tokens, output_tokens, cache_read_tokens)
     try:
         async with conn.transaction():
             await conn.execute(
