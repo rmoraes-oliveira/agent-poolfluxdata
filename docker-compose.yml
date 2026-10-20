@@ -246,6 +246,36 @@ services:
       S3_BUCKET: ${S3_BUCKET:-poolfluxdata-media}
       S3_REGION: ${S3_REGION:-garage}
 
+  outreach:
+    # Envio de primeiro contato (prospecção) por WhatsApp. Mesma imagem do worker, processo próprio: não
+    # compete com o consumo da fila. Fica de pé e OCIOSO até `scripts/outreach.py run --send`; veja
+    # docs/prospeccao.md. Usa a MESMA sessão do WAHA (WAHA_BASE_URL) e só olha o Redis do worker
+    # (nunca reserva as pistas dele).
+    build: ./worker
+    command: ["uv", "run", "python", "-m", "outreach", "serve"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:-poolflux_app}@postgres:5432/poolfluxdata
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev-local-key}
+      REDIS_URL: redis://redis:6379/0
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      TZ: ${TZ:-America/Sao_Paulo}
+      OUTREACH_MESSAGES_FILE: /app/marketing/whatsapp-mensagens.json
+      OUTREACH_BATCH_SIZE: ${OUTREACH_BATCH_SIZE:-10}
+      OUTREACH_BATCH_GAP_MINUTES: ${OUTREACH_BATCH_GAP_MINUTES:-25,30}
+      OUTREACH_MESSAGE_GAP_SECONDS: ${OUTREACH_MESSAGE_GAP_SECONDS:-20,90}
+      OUTREACH_WINDOW_START_HOUR: ${OUTREACH_WINDOW_START_HOUR:-9}
+      OUTREACH_WINDOW_END_HOUR: ${OUTREACH_WINDOW_END_HOUR:-18}
+      OUTREACH_WARMUP_CAPS: ${OUTREACH_WARMUP_CAPS:-10,20,40}
+      OUTREACH_DAILY_MAX: ${OUTREACH_DAILY_MAX:-150}
+      OUTREACH_EXTRA_HOLIDAYS: ${OUTREACH_EXTRA_HOLIDAYS:-}
+    volumes:
+      - ./marketing/whatsapp-mensagens.json:/app/marketing/whatsapp-mensagens.json:ro
+
   onboarding:
     build: ./onboarding
     restart: unless-stopped

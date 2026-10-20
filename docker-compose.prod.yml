@@ -104,6 +104,13 @@ services:
       TZ: ${TZ:-America/Sao_Paulo}
     logging: *logging
 
+  outreach:
+    environment:
+      DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}@postgres:5432/poolfluxdata
+      WAHA_API_KEY: "${WAHA_API_KEY:?defina WAHA_API_KEY}"
+      TZ: ${TZ:-America/Sao_Paulo}
+    logging: *logging
+
   onboarding:
     environment:
       DATABASE_URL: postgresql://poolflux:${POSTGRES_PASSWORD}@postgres:5432/poolfluxdata
