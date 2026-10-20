@@ -331,6 +331,17 @@ async def db_flow(url: str) -> None:
         assert len(await db.peek_first_contacts(c, {"queue": "alta", "uf": "sp"}, 10)) == 2
         assert await db.peek_first_contacts(c, {"queue": "media"}, 10) == []
 
+    # 8) confirmação de entrega mesmo sem o ID na resposta do envio: casa pelo número e pelo horário
+    await reset()
+    w = (await seed(3))[0]
+    async with pool.acquire() as c:
+        await c.execute(
+            "insert into outreach_log (whatsapp_id, kind, result, msg_id, sent_at) values ($1, 'primeiro', 'sent', null, now() - interval '20 minutes')", w
+        )
+        await c.execute("insert into wa_outbound (msg_id, chat_id, cold, sent_at, ack) values ('XYZ', $1, true, now() - interval '20 minutes', 3)", w)
+        rec = await db.recent_for_guard(c, datetime.now(TZ) - timedelta(days=1))
+    assert len(rec) == 1 and rec[0]["acked"] is True, rec
+
     await pool.close()
     print("OK — fluxo com banco (bloqueios, idempotência, kill switch, cadência, aquecimento, follow-up, filtros)")
 

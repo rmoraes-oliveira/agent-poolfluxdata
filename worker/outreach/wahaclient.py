@@ -46,6 +46,11 @@ class Waha:
         resp = await self._client.post("/api/sendText", json={"session": self.cfg.session, "chatId": chat_id, "text": text})
         resp.raise_for_status()
         try:
-            return short_id(resp.json().get("id"))
+            data = resp.json()
         except ValueError:
             return None
+        if not isinstance(data, dict):
+            return None
+        # mesma ordem do webhook: _data.key.id primeiro, depois id (texto ou objeto)
+        key_id = ((data.get("_data") or {}).get("key") or {}).get("id") or (data.get("key") or {}).get("id")
+        return short_id(key_id) or short_id(data.get("id"))

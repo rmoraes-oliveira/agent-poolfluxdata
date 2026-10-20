@@ -243,12 +243,19 @@ async def sending_day_number(conn, tz: str) -> int:
 async def recent_for_guard(conn, since, limit: int = 60) -> list[dict]:
     rows = await conn.fetch(
         """select l.result,
-                  case when l.result <> 'sent' or l.msg_id is null or l.sent_at > now() - interval '10 minutes' then null
+                  case when l.result <> 'sent' or l.sent_at > now() - interval '10 minutes' then null
                        else coalesce(w.ack, 0) >= 2 end as acked,
                   coalesce(p.opted_out_at is not null, false) as optout,
                   extract(epoch from now() - l.sent_at) / 3600 as age_hours
            from outreach_log l
-           left join wa_outbound w on w.msg_id = l.msg_id
+           -- casa a confirmação pelo ID da mensagem; se a resposta do envio não trouxe o ID, pelo número e
+           -- pelo horário (o webhook grava o envio em wa_outbound na hora)
+           left join lateral (
+               select ack from wa_outbound w
+               where (l.msg_id is not null and w.msg_id = l.msg_id)
+                  or (l.msg_id is null and w.chat_id = l.whatsapp_id
+                      and w.sent_at between l.sent_at - interval '2 minutes' and l.sent_at + interval '2 minutes')
+               order by w.sent_at limit 1) w on true
            left join prospects p on p.whatsapp_id = l.whatsapp_id
            where l.sent_at >= $1 and l.result in ('sent', 'erro', 'sem_whatsapp')
            order by l.sent_at desc, l.id desc limit $2""",
