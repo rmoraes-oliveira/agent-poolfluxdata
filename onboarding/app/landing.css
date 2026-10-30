@@ -249,3 +249,9 @@ html { scroll-behavior: smooth; }
 .try .say-label { text-align: center; }
 .try .say { justify-items: start; max-width: 520px; margin-left: auto; margin-right: auto; }
 .ok-help { margin-top: 36px; font-size: 14px; color: var(--ink-soft); line-height: 1.5; }
+
+/* /teste: o formulário vira alternativa discreta ao botão do WhatsApp. */
+.wa-alt { margin-top: 20px; }
+.wa-alt summary { cursor: pointer; color: var(--ink-soft); font-size: 15px; text-align: center; }
+.wa-alt[open] summary { margin-bottom: 16px; }
+.wa-alt .formcard { box-shadow: none; border: 0; padding: 0; }

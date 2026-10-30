@@ -17,6 +17,7 @@ from media import (
     ensure_bucket,
 )
 from waha_client import send_whatsapp_file, send_whatsapp_image, send_whatsapp_message
+from signup import consume_name_reply, handle_trial_request
 from usage import record_failure, record_usage
 
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
@@ -216,6 +217,10 @@ async def _process_message_body(
     whatsapp_id = body["whatsapp_id"]
     raw_event = body["raw_event"]
 
+    if tenant_id is None and body.get("trial_request") is not None:
+        await handle_trial_request(db_pool, redis, body)
+        return
+
     if tenant_id is None:
         # Número desconhecido tentando falar com o agente diretamente
         # (sem ter passado pelo onboarding ainda).
@@ -278,6 +283,9 @@ async def _process_message_body(
         if not should_continue:
             # Era mídia tratada dentro da função (foto empilhada, ou
             # tipo não suportado) — não segue para o agente.
+            return
+
+        if await consume_name_reply(db_pool, redis, tenant_id, whatsapp_id, text):
             return
 
         async with db_pool.acquire() as conn:

@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 import { Shell } from "../_legal/Legal";
+import { trialWhatsappLink } from "../../lib/whatsapp-link";
 import LeadForm from "./LeadForm";
 
 export const metadata: Metadata = {
@@ -19,7 +22,18 @@ const BENEFITS = [
   "14 dias grátis, sem cartão, sem instalar app e sem fidelidade",
 ];
 
-export default function Teste() {
+export default async function Teste({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const q = await searchParams;
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const wa = first(q.form) === "1" ? null : trialWhatsappLink(process.env.ASSISTANT_WHATSAPP_NUMBER, first(q.utm_source) || first(q.ref));
+  // No celular vai direto para o WhatsApp do assistente. No computador o wa.me abre uma tela intermediária,
+  // então mostra a página com o botão. O formulário puro fica em /teste?form=1 ou sem número configurado.
+  const mobile = /android|iphone|ipad|ipod|mobile/i.test((await headers()).get("user-agent") ?? "");
+  if (wa && mobile && first(q.form) !== "1") redirect(wa);
   return (
     <Shell cta={false}>
       <main className="signup">
@@ -39,12 +53,30 @@ export default function Teste() {
           </ul>
           <div className="plan-note">
             <span>
-              Os 14 dias de teste começam quando liberarmos o seu acesso, e eles são liberados aos poucos, um a um. Quer ver antes como funciona? Veja o{" "}
+              {wa
+                ? "Seu acesso é liberado na hora, assim que você mandar a mensagem. "
+                : "Os 14 dias de teste começam quando liberarmos o seu acesso, e eles são liberados aos poucos, um a um. "}
+              Quer ver antes como funciona? Veja o{" "}
               <a href="/tutorial">tutorial</a>.
             </span>
           </div>
         </aside>
-        <LeadForm />
+        {wa ? (
+          <div className="formcard">
+            <h2>Quero testar por 14 dias</h2>
+            <p className="sub">
+              Toque no botão e mande a mensagem que já está pronta. Eu te respondo no WhatsApp e libero o teste na hora,
+              sem cartão e sem preencher formulário.
+            </p>
+            <a href={wa} className="btn btn-primary" rel="noopener">Testar pelo WhatsApp</a>
+            <details className="wa-alt">
+              <summary>Prefere que a gente te chame?</summary>
+              <LeadForm />
+            </details>
+          </div>
+        ) : (
+          <LeadForm />
+        )}
       </main>
     </Shell>
   );

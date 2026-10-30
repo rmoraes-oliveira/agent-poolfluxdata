@@ -13,7 +13,6 @@ export default async function PainelLayout({ children }: { children: React.React
         <span className="brand">PoolFlux · Admin</span>
         <Link href="/admin">Técnicos</Link>
         <Link href="/admin/funil">Funil</Link>
-        <Link href="/admin/trials/new">Novo acesso de teste</Link>
         <Link href="/admin/auditoria">Auditoria</Link>
         <form action={logout}>
           <button className="btn ghost" type="submit">Sair</button>

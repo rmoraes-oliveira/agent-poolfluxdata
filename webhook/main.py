@@ -1,12 +1,15 @@
+import asyncio
 import hmac
 import json
 import os
+import urllib.request
 
 import aio_pika
 import asyncpg
 from fastapi import FastAPI, Header, HTTPException, Request
 
 from optout import is_opt_out
+from trial_request import is_trial_request, trial_origin
 
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 DATABASE_URL = os.environ["DATABASE_URL"]
@@ -20,6 +23,13 @@ WAHA_WEBHOOK_SECRET = os.environ["WAHA_WEBHOOK_SECRET"]
 # mandarem mensagem sem querer durante o teste. Deixe vazio/unset para
 # voltar ao comportamento normal (qualquer número pode iniciar onboarding).
 TEST_MODE_ALLOWED_WHATSAPP_ID = os.environ.get("TEST_MODE_ALLOWED_WHATSAPP_ID")
+
+# Alerta quando a sessão do WhatsApp cai (FAILED/STOPPED/SCAN_QR_CODE). Mesmos canais do worker (Slack e/ou
+# Telegram); sem nenhum configurado, só vai para o log.
+SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "")
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+SESSION_DOWN = {"FAILED", "STOPPED", "SCAN_QR_CODE"}
 
 EXCHANGE_NAME = "waha.messages"
 
@@ -40,6 +50,37 @@ async def startup():
 async def shutdown():
     await app.state.amqp_conn.close()
     await app.state.db_pool.close()
+
+
+def _post_json(url: str, body: dict) -> None:
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=10).read()
+
+
+async def _alert_session_down(pool: asyncpg.Pool, status: str) -> None:
+    """Avisa uma vez por hora para cada estado. Nunca derruba o webhook."""
+    try:
+        won = await pool.fetchval(
+            """insert into ops_alerts (key, last_sent_at) values ($1, now())
+               on conflict (key) do update set last_sent_at = now()
+                 where ops_alerts.last_sent_at < now() - interval '1 hour'
+               returning key""",
+            f"wa_session_{status.lower()}",
+        )
+        if won is None:
+            return
+        text = (f"🚨 PoolFlux: a sessão do WhatsApp mudou para {status}. O assistente não recebe nem envia mensagens "
+                "até reconectar (dashboard do WAHA: reiniciar a sessão e escanear o QR).")
+        print(f"ALERTA operacional [wa_session_{status.lower()}]: {text}", flush=True)
+        if SLACK_WEBHOOK_URL:
+            await asyncio.to_thread(_post_json, SLACK_WEBHOOK_URL, {"text": text})
+        if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+            await asyncio.to_thread(
+                _post_json, f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+                {"chat_id": TELEGRAM_CHAT_ID, "text": text},
+            )
+    except Exception as err:  # noqa: BLE001
+        print(f"falha ao alertar queda de sessão: {err}", flush=True)
 
 
 def _verify_secret(provided: str | None):
@@ -154,6 +195,12 @@ async def waha_webhook(
         await _record_ack(request.app.state.db_pool, payload.get("payload", {}))
         return {"status": "ack_recorded"}
 
+    if event == "session.status":
+        status = str((payload.get("payload") or {}).get("status") or "")
+        if status in SESSION_DOWN:
+            await _alert_session_down(request.app.state.db_pool, status)
+        return {"status": "ignored", "event": event}
+
     if event not in ("message", "message.any"):
         # session.status etc — apenas confirma recebimento, não processa.
         return {"status": "ignored", "event": event}
@@ -187,8 +234,14 @@ async def waha_webhook(
 
     tenant_id = await _resolve_tenant_id(request.app.state.db_pool, whatsapp_id)
 
+    # Pedido de teste (botão wa.me do site ou resposta à abordagem): vale mesmo para prospect, e o worker
+    # libera o acesso na hora.
+    trial_request = None
+    if tenant_id is None and is_trial_request(data.get("body")):
+        trial_request = {"origem": trial_origin(data.get("body"))}
+
     # Prospect = alguém que recebeu abordagem fria do próprio número. Só vale se ainda não for técnico.
-    if tenant_id is None and await _record_prospect_reply(request.app.state.db_pool, whatsapp_id, data):
+    if tenant_id is None and trial_request is None and await _record_prospect_reply(request.app.state.db_pool, whatsapp_id, data):
         return {"status": "ignored", "reason": "prospect"}
 
     if tenant_id is None:
@@ -203,6 +256,7 @@ async def waha_webhook(
             "tenant_id": tenant_id,
             "whatsapp_id": whatsapp_id,
             "raw_event": payload,
+            "trial_request": trial_request,
         }
     ).encode()
 
