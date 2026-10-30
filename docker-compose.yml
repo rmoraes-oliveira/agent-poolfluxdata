@@ -141,6 +141,10 @@ services:
       RABBITMQ_URL: amqp://poolflux:poolflux@rabbitmq:5672/
       DATABASE_URL: postgresql://poolflux_app:${APP_DB_PASSWORD:-poolflux_app}@postgres:5432/poolfluxdata
       WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:-dev-local-secret}
+      # Alerta de queda da sessão do WhatsApp (opcionais; sem eles só vai para o log).
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # Trava de teste manual: com isso setado, ignora qualquer mensagem
       # que não seja desse número (formato WAHA, ex: "5511999998888@c.us")
       # — nem entra na fila. Deixe vazio para voltar ao comportamento
@@ -265,13 +269,13 @@ services:
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       TZ: ${TZ:-America/Sao_Paulo}
       OUTREACH_MESSAGES_FILE: /app/marketing/whatsapp-mensagens.json
-      OUTREACH_BATCH_SIZE: ${OUTREACH_BATCH_SIZE:-10}
+      OUTREACH_BATCH_SIZE: ${OUTREACH_BATCH_SIZE:-5}
       OUTREACH_BATCH_GAP_MINUTES: ${OUTREACH_BATCH_GAP_MINUTES:-25,30}
       OUTREACH_MESSAGE_GAP_SECONDS: ${OUTREACH_MESSAGE_GAP_SECONDS:-20,90}
       OUTREACH_WINDOW_START_HOUR: ${OUTREACH_WINDOW_START_HOUR:-9}
       OUTREACH_WINDOW_END_HOUR: ${OUTREACH_WINDOW_END_HOUR:-18}
       OUTREACH_WARMUP_CAPS: ${OUTREACH_WARMUP_CAPS:-10,20,40}
-      OUTREACH_DAILY_MAX: ${OUTREACH_DAILY_MAX:-150}
+      OUTREACH_DAILY_MAX: ${OUTREACH_DAILY_MAX:-40}
       OUTREACH_EXTRA_HOLIDAYS: ${OUTREACH_EXTRA_HOLIDAYS:-}
     volumes:
       - ./marketing/whatsapp-mensagens.json:/app/marketing/whatsapp-mensagens.json:ro
@@ -300,6 +304,8 @@ services:
       # Comissão da plataforma sobre cada cobrança paga (application fee).
       PLATFORM_FEE_PERCENT: ${PLATFORM_FEE_PERCENT:-7}
       APP_URL: ${APP_URL:-http://localhost:3001}
+      # Número do assistente (só dígitos, com 55) para o botão "Testar pelo WhatsApp" do site.
+      ASSISTANT_WHATSAPP_NUMBER: ${ASSISTANT_WHATSAPP_NUMBER:-}
       # Painel admin (/admin). Sem as duas variáveis o painel responde 404.
       # ADMIN_SESSION_SECRET precisa de 32+ caracteres (openssl rand -hex 32).
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
