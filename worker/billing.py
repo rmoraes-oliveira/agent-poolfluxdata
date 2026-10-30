@@ -140,9 +140,15 @@ async def create_charge_and_generate_link(
         )
 
     if resp.status_code != 200:
+        # A resposta pode não ser JSON (ex: 500 em HTML do Next); nunca deixar
+        # isso estourar e esconder o motivo do técnico.
+        try:
+            detail = resp.json().get("error")
+        except ValueError:
+            detail = None
         return {
             "charge_id": str(charge_id),
-            "error": resp.json().get("error", "não foi possível gerar o link de pagamento agora"),
+            "error": detail or "não foi possível gerar o link de pagamento agora, tente de novo em alguns minutos",
         }
 
     body = resp.json()
