@@ -36,6 +36,11 @@ class Waha:
         chat_id = data.get("chatId") or whatsapp_id
         return exists, chat_id if exists else whatsapp_id
 
+    async def session_status(self) -> str:
+        resp = await self._client.get(f"/api/sessions/{self.cfg.session}")
+        resp.raise_for_status()
+        return str(resp.json().get("status"))
+
     async def typing(self, chat_id: str, on: bool) -> None:
         resp = await self._client.post(
             "/api/startTyping" if on else "/api/stopTyping", json={"session": self.cfg.session, "chatId": chat_id}

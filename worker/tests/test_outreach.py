@@ -49,7 +49,7 @@ def test_messages() -> None:
         assert "{" not in text and "}" not in text
         parts = text.split("\n\n")
         assert len(parts) == 3, repr(text)                      # parágrafo, oferta, saída
-        assert parts[1].count("\n") == 1 and parts[1].endswith("https://poolfluxdata.com/teste")
+        assert "\n" not in parts[1] and "*quero testar*" in parts[1] and "http" not in text   # sem link no primeiro contato
         assert "R$" not in text                                   # sem preço no primeiro contato
         if i % 2 == 0:
             assert "Ana" not in text                              # empresa: abertura sem nome
@@ -63,7 +63,7 @@ def test_messages() -> None:
     for name in ("Ana Maria Silva", "Loja X", "Ana Maria Silva", "Loja X"):
         text, fid, state = messages.build_followup(DATA, name, state)
         seen.append(fid)
-        assert "{" not in text and "\n\n" in text and "\nhttps://poolfluxdata.com/teste" in text
+        assert "{" not in text and "\n\n" in text and "*quero testar*" in text and "http" not in text
     assert seen == ["F1", "F2", "F3", "F1"]
 
 
@@ -83,9 +83,11 @@ def test_schedule() -> None:
     assert schedule.next_window_start(at(tue, 7), CFG) == at(tue, 9)
     assert schedule.next_window_start(at(date(2026, 10, 30), 19), CFG) == at(date(2026, 11, 3), 9)  # pula o feriado
     assert schedule.add_business_days(date(2026, 10, 29), 4) == date(2026, 11, 5)
-    assert [schedule.warmup_cap(d, CFG, False) for d in (1, 2, 3, 4, 10)] == [10, 20, 40, 150, 150]
-    assert schedule.warmup_cap(1, CFG, True) == 150                   # só com a flag explícita
-    assert CFG.batch_size == 10 and CFG.batch_gap_minutes == (25, 30) and CFG.message_gap_seconds == (20, 90)
+    assert [schedule.warmup_cap(d, CFG, False) for d in (1, 2, 3, 4, 10)] == [10, 20, 40, 40, 40]
+    assert schedule.warmup_cap(1, CFG, True) == 40                   # só com a flag explícita
+    # padrões de produção (proposta inicial, conservadora): lote 5, teto 40/dia, kill switch mais sensível
+    assert CFG.batch_size == 5 and CFG.batch_gap_minutes == (25, 30) and CFG.message_gap_seconds == (20, 90)
+    assert CFG.daily_max == 40 and CFG.min_delivery == 0.7 and CFG.optout_max_24h == 3
 
 
 # ── kill switch ────────────────────────────────────────────────────────────────────
@@ -102,7 +104,8 @@ def test_guard() -> None:
     assert kill_switch_reason(CFG, [ok(acked=None, age_hours=0.05) for _ in range(30)]) is None  # ainda sem confirmação
     assert "pedidos para sair" in kill_switch_reason(CFG, [ok(optout=True) for _ in range(5)] + [ok() for _ in range(40)])
     ratio = [ok(optout=True) for _ in range(4)] + [ok() for _ in range(8)]                 # 4 de 12 = 33%
-    assert "pediram para sair" in kill_switch_reason(CFG, ratio)
+    assert "pedidos para sair" in kill_switch_reason(CFG, ratio)                           # 4 em 24 h (limite 3)
+    assert "pediram para sair" in kill_switch_reason(Config(optout_max_24h=99), ratio)   # só pela proporção
     assert kill_switch_reason(CFG, [ok(optout=True, age_hours=30)] * 10 + [ok()] * 3) is None  # fora das 24 h
 
 
@@ -116,11 +119,14 @@ class FakeWaha:
         self.sent: list[tuple[str, str]] = []
         self.typing: list[tuple[str, bool]] = []
         self.checked: list[str] = []
+        self.session = "WORKING"
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         import json
 
         path = request.url.path
+        if path == "/api/sessions/default":
+            return httpx.Response(200, json={"name": "default", "status": self.session})
         if path == "/api/contacts/check-exists":
             phone = request.url.params["phone"]
             self.checked.append(phone)
@@ -148,7 +154,8 @@ async def db_flow(url: str) -> None:
     dbname = url.rsplit("/", 1)[-1].split("?")[0]
     assert "test" in dbname, f"recuso rodar contra o banco {dbname!r}: o nome precisa conter 'test'"
     pool = await asyncpg.create_pool(url, min_size=1, max_size=4)
-    cfg = Config(waha_key="k")
+    # a cadência é testada com lote 10 e teto 150; os padrões de produção (5 e 40) têm teste próprio acima
+    cfg = Config(waha_key="k", batch_size=10, daily_max=150)
 
     async def reset() -> None:
         async with pool.acquire() as c:
@@ -341,6 +348,30 @@ async def db_flow(url: str) -> None:
         await c.execute("insert into wa_outbound (msg_id, chat_id, cold, sent_at, ack) values ('XYZ', $1, true, now() - interval '20 minutes', 3)", w)
         rec = await db.recent_for_guard(c, datetime.now(TZ) - timedelta(days=1))
     assert len(rec) == 1 and rec[0]["acked"] is True, rec
+
+    # 9) sessão do WAHA fora de WORKING: pausa na hora, sem tentar enviar
+    await reset()
+    await seed(5)
+    fake, clock, sleeps = FakeWaha(), [start], []
+    fake.session = "FAILED"
+    svc = build(fake, clock, sleeps)
+    async with pool.acquire() as c:
+        await db.set_control(c, running=True, send_enabled=True, filters={"queue": "alta"}, guard_since=start - timedelta(days=3))
+    sent, stop = await svc.run_batch(10, {"queue": "alta"})
+    assert sent == 0 and stop == "kill_switch" and not fake.sent and not fake.checked
+    async with pool.acquire() as c:
+        ctrl = await db.get_control(c)
+    assert not ctrl["running"] and "FAILED" in ctrl["paused_reason"]
+
+    # 10) reinício do aquecimento: dias anteriores a warmup_from não contam
+    await reset()
+    w = (await seed(1))[0]
+    async with pool.acquire() as c:
+        await c.execute(
+            "insert into outreach_log (whatsapp_id, kind, result, sent_at) values ($1, 'primeiro', 'sent', now() - interval '3 days'), ($1, 'primeiro', 'sent', now() - interval '2 days')", w
+        )
+        assert await db.sending_day_number(c, cfg.timezone) == 3
+        assert await db.sending_day_number(c, cfg.timezone, datetime.now(TZ) - timedelta(hours=1)) == 1
 
     await pool.close()
     print("OK — fluxo com banco (bloqueios, idempotência, kill switch, cadência, aquecimento, follow-up, filtros)")

@@ -150,6 +150,14 @@ class Outreach:
                 return sent, "kill_switch"
             if not schedule.in_window(self.clock(), self.cfg):
                 return sent, "fora_da_janela"
+            # a sessão do WhatsApp caiu? (foi o que aconteceu em 20/10): para na hora, sem esperar os erros
+            try:
+                session = await self.waha.session_status()
+            except Exception as err:  # noqa: BLE001
+                session = f"inacessível ({type(err).__name__})"
+            if session != "WORKING":
+                await self.pause(f"sessão do WAHA em {session}")
+                return sent, "kill_switch"
             await self._wait_lanes()
             cand = await self.next_candidate(filters)
             if cand is None:
@@ -189,7 +197,7 @@ class Outreach:
 
         async with self.pool.acquire() as conn:
             reason = kill_switch_reason(self.cfg, await db.recent_for_guard(conn, ctrl["guard_since"]))
-            day = await db.sending_day_number(conn, self.cfg.timezone)
+            day = await db.sending_day_number(conn, self.cfg.timezone, ctrl.get("warmup_from"))
             done = await db.sent_today(conn, self.cfg.timezone)
         if reason:
             await self.pause(reason)

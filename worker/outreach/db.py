@@ -230,12 +230,14 @@ async def sent_today(conn, tz: str) -> int:
     )
 
 
-async def sending_day_number(conn, tz: str) -> int:
-    """1 no primeiro dia com envio real, 2 no segundo dia com envio... (conta dias distintos com envio)."""
+async def sending_day_number(conn, tz: str, since=None) -> int:
+    """1 no primeiro dia com envio real, 2 no segundo dia com envio... (conta dias distintos com envio).
+    `since` (control.warmup_from) recomeça a contagem: só os envios depois dele contam como dias anteriores."""
     before = await conn.fetchval(
         """select count(distinct (sent_at at time zone $1)::date) from outreach_log
-           where result = 'sent' and (sent_at at time zone $1)::date < (now() at time zone $1)::date""",
-        tz,
+           where result = 'sent' and (sent_at at time zone $1)::date < (now() at time zone $1)::date
+             and ($2::timestamptz is null or sent_at >= $2)""",
+        tz, since,
     )
     return before + 1
 

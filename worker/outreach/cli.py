@@ -127,7 +127,7 @@ async def cmd_run(args) -> None:
         if not args.send:
             data = messages.load_messages(cfg.messages_file)
             ctrl = await db.get_control(conn)
-            day = await db.sending_day_number(conn, cfg.timezone)
+            day = await db.sending_day_number(conn, cfg.timezone, ctrl.get("warmup_from"))
             cap = schedule.warmup_cap(day, cfg, args.sem_aquecimento)
             done = await db.sent_today(conn, cfg.timezone)
             now = datetime.now(timezone.utc)
@@ -147,6 +147,7 @@ async def cmd_run(args) -> None:
             conn, running=True, send_enabled=True, no_warmup=args.sem_aquecimento, filters=filters,
             remaining_limit=args.limit, paused_reason=None, paused_at=None, guard_since=datetime.now(timezone.utc),
             next_batch_at=None,
+            **({"warmup_from": datetime.now(timezone.utc)} if args.reiniciar_aquecimento else {}),
         )
         print(f"Envio LIGADO (filtros: {filters}, limite: {args.limit or 'sem limite'}, "
               f"aquecimento: {'DESLIGADO' if args.sem_aquecimento else 'ligado'}). "
@@ -161,7 +162,7 @@ async def cmd_status(args) -> None:
     try:
         ctrl = await db.get_control(conn)
         s = await db.stats(conn, cfg.timezone)
-        day = await db.sending_day_number(conn, cfg.timezone)
+        day = await db.sending_day_number(conn, cfg.timezone, ctrl.get("warmup_from"))
         cap = schedule.warmup_cap(day, cfg, ctrl["no_warmup"])
         now = datetime.now(timezone.utc)
         state = "LIGADO" if ctrl["running"] else "PARADO"
@@ -220,6 +221,7 @@ def main() -> None:
     p.add_argument("--dry-run", action="store_true", help="(padrão) só simula")
     p.add_argument("--limit", type=int, help="máximo de envios neste run")
     p.add_argument("--sem-aquecimento-eu-aceito-o-risco", dest="sem_aquecimento", action="store_true")
+    p.add_argument("--reiniciar-aquecimento", action="store_true", help="recomeça o aquecimento no dia 1 (teto 10, 20, 40)")
     _add_filters(p)
     sub.add_parser("status")
     sub.add_parser("stop")

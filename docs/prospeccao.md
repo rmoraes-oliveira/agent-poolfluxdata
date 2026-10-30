@@ -11,7 +11,7 @@ Depois de `run --send` roda sozinho, dentro da janela de horário, até acabar a
   Só se desliga com `--sem-aquecimento-eu-aceito-o-risco`.
 - Janela: segunda a sexta, 9h às 18h (America/Sao_Paulo), sem feriados nacionais, Carnaval, Sexta-feira Santa e
   Corpus Christi. Feriados locais: `OUTREACH_EXTRA_HOLIDAYS=2026-12-08,...`.
-- Cadência: lotes de 10, a cada 25–30 min, com 20–90 s entre mensagens. Antes de cada envio checa se o número existe no
+- Cadência: lotes de 20, a cada 25–30 min, com 20–90 s entre mensagens. Antes de cada envio checa se o número existe no
   WhatsApp e simula digitação.
 - Mensagens dos técnicos têm prioridade: se o ritmo do worker está ocupado, a prospecção espera.
 

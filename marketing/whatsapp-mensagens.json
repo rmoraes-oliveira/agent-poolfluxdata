@@ -1,7 +1,7 @@
 {
   "versao": "2026-10-20",
   "remetente": "Rodrigo Oliveira",
-  "link_teste": "https://poolfluxdata.com/teste",
+  "link_teste": null,
   "regras": [
     "Não citar preço na primeira mensagem.",
     "Sem depoimento nem número inventado.",
@@ -9,46 +9,47 @@
     "Usar cada variação no máximo em 1 de cada N envios, em rodízio sem repetir a anterior.",
     "{nome}: primeiro nome quando o contato é pessoa; se for só empresa, usar a saudação sem nome ('Oi, tudo bem?').",
     "{empresa}: só quando o nome comercial é claro; senão, apagar a frase que o usa.",
-    "Quem responder 'não/parar/sair' vai para a lista de não abordar e não recebe follow-up."
+    "Sem link na primeira mensagem: o teste é pedido respondendo 'quero testar' (o webhook libera sozinho). Link de WhatsApp só depois de a pessoa responder.",
+  "Quem responder 'não/parar/sair' vai para a lista de não abordar e não recebe follow-up."
   ],
   "primeiro_contato": [
     {
       "id": "A",
-      "texto": "Oi, {nome}, tudo bem? Aqui é o Rodrigo Oliveira. Vi o contato da {empresa} como serviço de limpeza de piscina e queria te mostrar uma coisa rápida.\n\nCriei o PoolFluxData, um assistente que trabalha dentro do próprio WhatsApp: você manda uma mensagem ou um áudio depois da visita e ele registra pH, cloro, produtos e fotos, organiza a agenda e gera o link de cobrança pro cliente.\n\nDá pra testar 14 dias, sem custo:\nhttps://poolfluxdata.com/teste\n\nSe não fizer sentido pra você, é só me avisar que eu não escrevo mais. 🙂"
+      "texto": "Oi, {nome}, tudo bem? Aqui é o Rodrigo Oliveira. Vi o contato da {empresa} como serviço de limpeza de piscina e queria te mostrar uma coisa rápida.\n\nCriei o PoolFluxData, um assistente que trabalha dentro do próprio WhatsApp: você manda uma mensagem ou um áudio depois da visita e ele registra pH, cloro, produtos e fotos, organiza a agenda e gera o link de cobrança pro cliente.\n\nDá pra testar 14 dias, sem custo. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não fizer sentido pra você, é só me avisar que eu não escrevo mais. 🙂"
     },
     {
       "id": "B",
-      "texto": "Olá, {nome}! Sou o Rodrigo, criador do PoolFluxData. Ele é um assistente no WhatsApp pra quem cuida de piscina: registra a visita (pH, cloro, produtos, fotos), organiza a agenda e manda o link de cobrança. Teste grátis por 14 dias:\nhttps://poolfluxdata.com/teste\n\nPosso te mandar mais detalhes? Se preferir não receber, me avise."
+      "texto": "Olá, {nome}! Sou o Rodrigo, criador do PoolFluxData. Ele é um assistente no WhatsApp pra quem cuida de piscina: registra a visita (pH, cloro, produtos, fotos), organiza a agenda e manda o link de cobrança. Teste grátis por 14 dias. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nPosso te mandar mais detalhes? Se preferir não receber, me avise."
     },
     {
       "id": "C",
-      "texto": "Oi, {nome}! Rodrigo aqui. Quem atende muitos clientes de piscina costuma perder tempo anotando visita e cobrando. Fiz o PoolFluxData pra resolver isso dentro do WhatsApp mesmo, por mensagem ou áudio. Tem 14 dias de teste grátis:\nhttps://poolfluxdata.com/teste\n\nSe não for pra você, sem problema, é só dizer."
+      "texto": "Oi, {nome}! Rodrigo aqui. Quem atende muitos clientes de piscina costuma perder tempo anotando visita e cobrando. Fiz o PoolFluxData pra resolver isso dentro do WhatsApp mesmo, por mensagem ou áudio. Tem 14 dias de teste grátis. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não for pra você, sem problema, é só dizer."
     },
     {
       "id": "D",
-      "texto": "Bom dia, {nome}! Meu nome é Rodrigo Oliveira. Desenvolvi o PoolFluxData pra piscineiro: você fala (texto ou áudio) o que fez na visita e o assistente anota pH, cloro, produtos e fotos, cuida da agenda e gera a cobrança. Tudo dentro do WhatsApp, sem instalar app. Dá pra testar 14 dias grátis:\nhttps://poolfluxdata.com/teste\n\nSe não for o seu caso, pode me dizer que eu não incomodo mais."
+      "texto": "Bom dia, {nome}! Meu nome é Rodrigo Oliveira. Desenvolvi o PoolFluxData pra piscineiro: você fala (texto ou áudio) o que fez na visita e o assistente anota pH, cloro, produtos e fotos, cuida da agenda e gera a cobrança. Tudo dentro do WhatsApp, sem instalar app. Dá pra testar 14 dias grátis. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não for o seu caso, pode me dizer que eu não incomodo mais."
     },
     {
       "id": "E",
-      "texto": "Oi, {nome}, tudo certo? Aqui é o Rodrigo, do PoolFluxData. Será que te ajuda ter um assistente no WhatsApp que registra suas visitas de piscina (pH, cloro, produtos, fotos), lembra a agenda e já gera o link de cobrança do cliente? Montei isso pra quem trabalha com limpeza e manutenção. O teste é de 14 dias, sem custo:\nhttps://poolfluxdata.com/teste\n\nSe preferir que eu não escreva mais, é só avisar."
+      "texto": "Oi, {nome}, tudo certo? Aqui é o Rodrigo, do PoolFluxData. Será que te ajuda ter um assistente no WhatsApp que registra suas visitas de piscina (pH, cloro, produtos, fotos), lembra a agenda e já gera o link de cobrança do cliente? Montei isso pra quem trabalha com limpeza e manutenção. O teste é de 14 dias, sem custo. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe preferir que eu não escreva mais, é só avisar."
     },
     {
       "id": "F",
-      "texto": "Olá, {nome}! Rodrigo Oliveira aqui. Pergunta rápida: hoje você anota as visitas e controla as cobranças dos clientes de piscina como? Criei o PoolFluxData, que faz isso por mensagem ou áudio no próprio WhatsApp (pH, cloro, produtos, fotos, agenda e link de cobrança). Tem 14 dias de teste grátis:\nhttps://poolfluxdata.com/teste\n\nSe não fizer sentido, sem problema, é só me dizer."
+      "texto": "Olá, {nome}! Rodrigo Oliveira aqui. Pergunta rápida: hoje você anota as visitas e controla as cobranças dos clientes de piscina como? Criei o PoolFluxData, que faz isso por mensagem ou áudio no próprio WhatsApp (pH, cloro, produtos, fotos, agenda e link de cobrança). Tem 14 dias de teste grátis. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não fizer sentido, sem problema, é só me dizer."
     }
   ],
   "followup": [
     {
       "id": "F1",
-      "texto": "Oi, {nome}! Só retomando minha mensagem de alguns dias atrás. Sem pressa nenhuma. Se quiser ver como funciona, o teste de 14 dias está aqui:\nhttps://poolfluxdata.com/teste\n\nSe não for o momento, tudo bem. 🙂"
+      "texto": "Oi, {nome}! Só retomando minha mensagem de alguns dias atrás. Sem pressa nenhuma. Se quiser ver como funciona, o teste de 14 dias está aqui. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não for o momento, tudo bem. 🙂"
     },
     {
       "id": "F2",
-      "texto": "Olá, {nome}, tudo bem? Passando só pra lembrar do PoolFluxData, o assistente de WhatsApp pra registrar visitas e cobranças de piscina. Se quiser testar 14 dias grátis:\nhttps://poolfluxdata.com/teste\n\nSe não tiver interesse, é só me avisar."
+      "texto": "Olá, {nome}, tudo bem? Passando só pra lembrar do PoolFluxData, o assistente de WhatsApp pra registrar visitas e cobranças de piscina. Se quiser testar 14 dias grátis. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não tiver interesse, é só me avisar."
     },
     {
       "id": "F3",
-      "texto": "Oi, {nome}! Rodrigo de novo, prometo ser breve. Se ainda fizer sentido organizar suas visitas e cobranças pelo WhatsApp, o teste de 14 dias continua disponível:\nhttps://poolfluxdata.com/teste\n\nSe não for pra você, me avise e eu não escrevo mais."
+      "texto": "Oi, {nome}! Rodrigo de novo, prometo ser breve. Se ainda fizer sentido organizar suas visitas e cobranças pelo WhatsApp, o teste de 14 dias continua disponível. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.\n\nSe não for pra você, me avise e eu não escrevo mais."
     }
   ],
   "montagem": {
@@ -111,12 +112,12 @@
       "Ele transforma uma mensagem ou áudio seu no registro da visita, com pH, cloro, produtos e fotos, e ainda cuida da agenda e da cobrança."
     ],
     "oferta": [
-      "Dá pra testar 14 dias, sem custo:\nhttps://poolfluxdata.com/teste",
-      "Tem 14 dias de teste grátis:\nhttps://poolfluxdata.com/teste",
-      "O teste é de 14 dias e não tem custo:\nhttps://poolfluxdata.com/teste",
-      "Você pode experimentar por 14 dias, de graça:\nhttps://poolfluxdata.com/teste",
-      "Se quiser ver funcionando, são 14 dias de teste grátis:\nhttps://poolfluxdata.com/teste",
-      "Libero 14 dias de teste sem custo pra você conhecer:\nhttps://poolfluxdata.com/teste"
+      "Dá pra testar 14 dias, sem custo. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.",
+      "Tem 14 dias de teste grátis. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.",
+      "O teste é de 14 dias e não tem custo. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.",
+      "Você pode experimentar por 14 dias, de graça. Se quiser, é só responder *quero testar* que eu libero aqui mesmo.",
+      "Pra ver funcionando, são 14 dias de teste grátis. É só responder *quero testar* que eu libero aqui mesmo.",
+      "Libero 14 dias de teste sem custo pra você conhecer. Se quiser, é só responder *quero testar* que eu libero aqui mesmo."
     ],
     "saida": [
       "Se não fizer sentido pra você, é só me avisar que eu não escrevo mais. 🙂",
