@@ -6,3 +6,13 @@ __pycache__/
 # cópias da pasta de sessões do WAHA (scripts/waha-ops.sh)
 .waha-backups/
 .env.prod
+
+# macOS
+.DS_Store
+
+# listas de leads e importações de prospecção (dados de terceiros)
+leads_*.csv
+prospects_import_*.csv
+
+# material de divulgação local
+marketing/
